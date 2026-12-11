@@ -1,0 +1,12 @@
+include:
+  - project: 'stsafack/yowyob-deploy-agent'
+    ref: main
+    file: '/ci/modele-service.yml'
+
+variables:
+  SERVICE: accounting-front
+  DOSSIER_DEV: /home/gi/accounting-front
+  CONTENEUR: accounting-front
+  SONDE_DEV: https://accounting-dev.yowyob.com/
+  SERVICE_COMPOSE: accounting-front
+  PUBLICATION: "non"

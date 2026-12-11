@@ -38,7 +38,7 @@ const capabilities = [
 ];
 
 const sampleRequest = `# Lister les écritures d'un exercice
-curl https://accounting.yowyob.com/accounting-api/api/accounting/entries \\
+curl https://accounting.yowyob.com/api/accounting/entries \\
   -H "Authorization: Bearer <token>" \\
   -H "X-Tenant-Id: <tenant>" \\
   -H "X-Organization-Id: <org>"`;

@@ -11,8 +11,10 @@ import {
   PeriodeComptable, UUID,
   LedgerSettings, GeneralSettings
 } from "@/types/accounting";
+import { API_BASE_URL, joinApiPath } from "@/lib/api-base";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8081";
+// API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "/api" (même origine, cf. lib/api-base.ts).
+// Les URLs passent par joinApiPath : un endpoint déjà préfixé /api ne donne pas /api/api/...
 
 const apiRequest = async <T>(endpoint: string, method: string = 'GET', body?: unknown): Promise<T> => {
   const config: RequestInit = {
@@ -26,7 +28,7 @@ const apiRequest = async <T>(endpoint: string, method: string = 'GET', body?: un
     config.body = JSON.stringify(body);
   }
 
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, config);
+  const response = await fetch(joinApiPath(API_BASE_URL, endpoint), config);
 
   if (!response.ok) {
     let errorInfo;
@@ -48,7 +50,7 @@ const apiRequest = async <T>(endpoint: string, method: string = 'GET', body?: un
 
 
 export const registerUser = async (data: RegisterData): Promise<User> => {
-  const response = await fetch(`${API_BASE_URL}/auth/register`, {
+  const response = await fetch(joinApiPath(API_BASE_URL, '/auth/register'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -67,7 +69,7 @@ export const registerUser = async (data: RegisterData): Promise<User> => {
 
 
 export const loginUser = async (data: LoginData): Promise<User> => {
-  const response = await fetch(`${API_BASE_URL}/auth/login`, {
+  const response = await fetch(joinApiPath(API_BASE_URL, '/auth/login'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -170,7 +172,7 @@ const apiAccountingRequest = async <T>(endpoint: string, method: string = 'GET',
   }
 
   console.log(body);
-  const response = await fetch(`${API_ACCOUNTING_URL}${endpoint}`, config);
+  const response = await fetch(joinApiPath(API_ACCOUNTING_URL, endpoint), config);
   if (!response.ok) {
     let errorInfo;
     try {

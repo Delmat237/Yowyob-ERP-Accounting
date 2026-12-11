@@ -29,18 +29,18 @@ import {
     ENTITY_NOTIFICATIONS,
 } from "@/lib/offline/types";
 import { pushEcritureAnalytique } from "@/lib/offline/handlers/ecriture-analytique-sync";
+import { apiUrl } from "@/lib/api-base";
 
 type SyncHandler = (op: OutboxOperation) => Promise<void>;
 
 async function pushNotificationRead(op: OutboxOperation): Promise<void> {
     const payload = op.payload as { id: string };
-    const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8081";
     const token = typeof window !== "undefined" ? localStorage.getItem("auth_token") : null;
     const organizationId =
         typeof window !== "undefined" ? localStorage.getItem("organization_id") : null;
     const tenantId = typeof window !== "undefined" ? localStorage.getItem("tenant_id") : null;
 
-    const response = await fetch(`${apiBase}/api/accounting/notifications/${payload.id}/read`, {
+    const response = await fetch(apiUrl(`/api/accounting/notifications/${payload.id}/read`), {
         method: "POST",
         headers: {
             Authorization: `Bearer ${token ?? ""}`,

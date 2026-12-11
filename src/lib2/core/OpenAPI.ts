@@ -3,6 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { ApiRequestOptions } from './ApiRequestOptions';
+import { API_ROOT_URL, apiRootOf } from '@/lib/api-base';
 
 type Resolver<T> = (options: ApiRequestOptions) => Promise<T>;
 type Headers = Record<string, string>;
@@ -19,14 +20,15 @@ export type OpenAPIConfig = {
     ENCODE_PATH?: ((path: string) => string) | undefined;
 };
 
-// Ce client cible le KERNEL (services users/actors/organizations/agencies/...),
-// distinct du backend accounting (src/lib2 → NEXT_PUBLIC_API_URL). Les chemins
-// générés sont sans préfixe /api, on le porte donc dans la base URL du kernel.
+// Ce client cible le backend ACCOUNTING. Ses chemins générés portent déjà le préfixe /api
+// (/api/accounting/...) : la base est donc la RACINE de l'API — NEXT_PUBLIC_API_URL (/api par
+// défaut, même origine) sans son /api final, soit "" — pour ne pas produire /api/api/...
+// Cf. lib/api-base.ts. window.__NEXT_PUBLIC_API_URL__ reste une surcharge à l'exécution.
 
 export const OpenAPI: OpenAPIConfig = {
-    BASE: typeof window !== 'undefined'
-        ? ((window as any).__NEXT_PUBLIC_API_URL__ ?? process.env.NEXT_PUBLIC_API_URL ?? 'https://accounting.yowyob.com/accounting-api').replace(/\/+$/, '')
-        : (process.env.NEXT_PUBLIC_API_URL ?? 'https://accounting.yowyob.com/accounting-api').replace(/\/+$/, ''),
+    BASE: typeof window !== 'undefined' && (window as any).__NEXT_PUBLIC_API_URL__
+        ? apiRootOf((window as any).__NEXT_PUBLIC_API_URL__)
+        : API_ROOT_URL,
     VERSION: '1.0.0',
     WITH_CREDENTIALS: false,
     CREDENTIALS: 'include',

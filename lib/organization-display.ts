@@ -1,3 +1,5 @@
+import { apiUrl } from "@/lib/api-base";
+
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -71,9 +73,6 @@ export function pickKernelOrgDisplayName(org?: KernelOrganizationFields | null):
 export async function fetchKernelOrgNameRaw(orgId: string): Promise<string | null> {
   if (typeof window === "undefined") return null;
 
-  const base = (
-    process.env.NEXT_PUBLIC_API_URL ?? "https://accounting.yowyob.com/accounting-api"
-  ).replace(/\/+$/, "");
   const token = localStorage.getItem("auth_token");
   const tenantId =
     localStorage.getItem("tenant_id") ||
@@ -107,7 +106,7 @@ export async function fetchKernelOrgNameRaw(orgId: string): Promise<string | nul
   };
 
   try {
-    const myRes = await fetch(`${base}/api/kernel/organizations/my`, { headers });
+    const myRes = await fetch(apiUrl("/api/kernel/organizations/my"), { headers });
     if (myRes.ok) {
       const myJson = await myRes.json();
       const match = parseOrgList(myJson).find((o) => o.id === orgId);
@@ -115,7 +114,7 @@ export async function fetchKernelOrgNameRaw(orgId: string): Promise<string | nul
       if (name) return name;
     }
 
-    const byIdRes = await fetch(`${base}/api/kernel/organizations/${orgId}`, { headers });
+    const byIdRes = await fetch(apiUrl(`/api/kernel/organizations/${orgId}`), { headers });
     if (byIdRes.ok) {
       const byIdJson = await byIdRes.json();
       return pickKernelOrgDisplayName(parseOrg(byIdJson));

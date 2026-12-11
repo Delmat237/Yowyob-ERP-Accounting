@@ -42,6 +42,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Sous-projet analytique embarqué (sources uniquement, pas les artefacts)
-Yowyob-ERP-Analytic-Accounting frontend/node_modules/
-Yowyob-ERP-Analytic-Accounting frontend/.next/
+# Journaux et artefacts de build locaux (ne doivent pas revenir à la racine)
+next-dev.log
+/target/

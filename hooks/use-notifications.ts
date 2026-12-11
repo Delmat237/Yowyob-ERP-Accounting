@@ -7,6 +7,7 @@ import { networkStatus } from "@/lib/offline/network-status";
 import { mutateWithOfflineOutbox } from "@/lib/offline/mutate-with-outbox";
 import { ENTITY_NOTIFICATIONS } from "@/lib/offline/types";
 import { SETTINGS_CACHE_KEYS } from "@/lib/offline/cache-keys";
+import { apiUrl } from "@/lib/api-base";
 
 export interface AppNotification {
   id: string;
@@ -32,8 +33,6 @@ interface UseNotificationsReturn {
 export function useNotifications(): UseNotificationsReturn {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const eventSourceRef = useRef<EventSource | null>(null);
-
-  const apiBase = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8081';
 
   // Hydrate depuis IndexedDB pour disponibilité offline (rechargement / Ctrl+R / navigation).
   useEffect(() => {
@@ -63,7 +62,8 @@ export function useNotifications(): UseNotificationsReturn {
     // The backend OrganizationWebFilter requires the `organizationId` query param
     // (it cannot read an X-Organization-Id header from EventSource); notifications
     // are keyed by organization, so this is also the SSE sink key.
-    const url = new URL(`${apiBase}/api/accounting/notifications/stream`);
+    // La base est relative (/api, même origine) : new URL exige une origine de référence.
+    const url = new URL(apiUrl('/api/accounting/notifications/stream'), window.location.origin);
     url.searchParams.set('token', token);
     url.searchParams.set('organizationId', organizationId);
 
@@ -103,7 +103,7 @@ export function useNotifications(): UseNotificationsReturn {
     };
 
     eventSourceRef.current = es;
-  }, [apiBase]);
+  }, []);
 
   useEffect(() => {
     connect();
@@ -129,7 +129,7 @@ export function useNotifications(): UseNotificationsReturn {
         entityId: id,
         payload: { id, isRead: true },
         onlineMutator: async () => {
-          await fetch(`${apiBase}/api/accounting/notifications/${id}/read`, {
+          await fetch(apiUrl(`/api/accounting/notifications/${id}/read`), {
             method: 'POST',
             headers: {
               Authorization: `Bearer ${token}`,
@@ -146,7 +146,7 @@ export function useNotifications(): UseNotificationsReturn {
     } catch (err) {
       console.error('Failed to mark notification as read', err);
     }
-  }, [apiBase]);
+  }, []);
 
   const clearAll = useCallback(() => {
     setNotifications([]);

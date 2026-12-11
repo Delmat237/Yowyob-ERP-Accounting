@@ -3,6 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { ApiRequestOptions } from './ApiRequestOptions';
+import { apiUrl } from '@/lib/api-base';
 
 type Resolver<T> = (options: ApiRequestOptions) => Promise<T>;
 type Headers = Record<string, string>;
@@ -25,8 +26,8 @@ export type OpenAPIConfig = {
 // (X-Client-Id / X-Api-Key) et les injecte côté serveur. Ces secrets ne doivent jamais
 // être exposés dans le bundle navigateur. Les chemins générés sont sans préfixe /api ;
 // le préfixe vers le Kernel est reconstruit par le proxy backend.
-const BACKEND_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'https://accounting.yowyob.com/accounting-api';
-const KERNEL_PROXY_BASE = `${BACKEND_BASE}/api/kernel`;
+// Même origine que le front (base /api, cf. lib/api-base.ts) : donne /api/kernel.
+const KERNEL_PROXY_BASE = apiUrl('/api/kernel');
 
 export const OpenAPI: OpenAPIConfig = {
     BASE: KERNEL_PROXY_BASE,
