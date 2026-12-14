@@ -1,5 +1,5 @@
 import { Client, Product, Supplier } from "@/types/core";
-import { Profile, SystemAudit, User, LoginData, RegisterData } from "@/types/personnel";
+import { Profile, SystemAudit, User } from "@/types/personnel";
 import { Invoice, Order, OrderJournalEntry } from "@/types/sales";
 import { GeneralOptions, FiscalYear } from "@/types/settings";
 import { Warehouse, StockMovement, Inventory, WarehouseTransfer, ProductTransformation } from "@/types/stock";
@@ -48,43 +48,6 @@ const apiRequest = async <T>(endpoint: string, method: string = 'GET', body?: un
 };
 
 
-
-export const registerUser = async (data: RegisterData): Promise<User> => {
-  const response = await fetch(joinApiPath(API_BASE_URL, '/auth/register'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  });
-
-  if (response.status === 409) {
-    throw new Error('Cet email est déjà utilisé.');
-  }
-
-  if (!response.ok) {
-    throw new Error("Une erreur s'est produite lors de l'inscription.");
-  }
-
-  return response.json();
-};
-
-
-export const loginUser = async (data: LoginData): Promise<User> => {
-  const response = await fetch(joinApiPath(API_BASE_URL, '/auth/login'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  });
-
-  if (response.status === 401) {
-    throw new Error('Email ou mot de passe invalide.');
-  }
-
-  if (!response.ok) {
-    throw new Error('Erreur de connexion.');
-  }
-
-  return response.json();
-};
 
 export const getClients = (query?: string): Promise<Client[]> => apiRequest<Client[]>(`/clients${query ? `?q=${query}` : ''}`);
 export const createClient = (data: Omit<Client, 'id'>): Promise<Client> => apiRequest<Client>("/clients", 'POST', data);

@@ -4,7 +4,11 @@ import { clearUiState } from '@/lib/clear-ui-state';
 import { useAccountingChoiceStore } from '@/hooks/use-accounting-choice-store';
 
 /** Clés de session purgées au logout / à l'expiration. */
-const SESSION_KEYS = ['auth_token', 'user', 'organization_id', 'tenant_id'];
+const SESSION_KEYS = [
+    'auth_token', 'refresh_token', 'user',
+    'organization_id', 'organization_name', 'tenant_id',
+    'agency_id', 'agency_name',
+];
 
 /** Lit le token courant (null hors navigateur). */
 export function getStoredToken(): string | null {
@@ -13,7 +17,7 @@ export function getStoredToken(): string | null {
 }
 
 /** Décode l'epoch d'expiration (en secondes) d'un JWT, ou null si illisible. */
-function getJwtExp(token: string): number | null {
+export function getJwtExp(token: string): number | null {
     const parts = token.split('.');
     if (parts.length !== 3) return null;
     try {

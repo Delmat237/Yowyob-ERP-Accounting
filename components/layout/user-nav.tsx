@@ -14,10 +14,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { LogOut, User, Settings, KeyRound } from "lucide-react";
+import { LogOut, User, Settings, KeyRound, Building2 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { getRoleLabel } from "@/src/lib/auth/roles";
 import { clearSession } from "@/lib/auth-session";
+import { logoutFromKernel } from "@/lib/sso";
+import { WORKSPACE_SELECTION_PATH } from "@/lib/sso-core";
 
 export function UserNav() {
   const router = useRouter();
@@ -25,7 +27,10 @@ export function UserNav() {
 
   const profileHref = "/settings/profile";
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    // Fermer la session côté Kernel (au mieux) ; la prochaine connexion redemandera
+    // les identifiants sur le portail Yowyob.
+    await logoutFromKernel();
     // Vider le store Zustand
     clear();
     // Purger la session (localStorage + tokens OpenAPI des deux clients)
@@ -106,6 +111,11 @@ export function UserNav() {
           <DropdownMenuItem asChild>
             <Link href={profileHref} className="cursor-pointer">
               <User className="mr-2 h-4 w-4" /> Mon profil
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link href={WORKSPACE_SELECTION_PATH} className="cursor-pointer">
+              <Building2 className="mr-2 h-4 w-4" /> Changer d&apos;organisation / d&apos;agence
             </Link>
           </DropdownMenuItem>
           <DropdownMenuItem asChild>
