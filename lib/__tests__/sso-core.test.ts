@@ -6,13 +6,18 @@ import {
     buildAuthorizeUrl,
     callbackUrlFor,
     checkCallback,
+    buildAccountingSpaces,
+    grantAuthorities,
     groupAccountingOrganizations,
     isValidPkceValue,
     pkceChallenge,
     randomUrlSafe,
     toAccountingAgencies,
     unwrapKernelData,
+    type AccountingSpace,
+    type KernelWorkspace,
     type PendingSsoRequest,
+    type RoleGrant,
 } from "../sso-core.ts";
 import { extractAccountingRole, homePathForRole } from "../accounting-role.ts";
 
@@ -93,21 +98,84 @@ describe("retour du portail", () => {
     });
 });
 
-describe("organisations ACCOUNTING", () => {
-    it("ne garde que les accès accordés et regroupe les rôles par organisation", () => {
-        const orgs = groupAccountingOrganizations([
-            { tenantId: "t1", organizationId: "o2", organizationName: "Zeta SA", roleCode: "AIDE_COMPTABLE",
-                permissions: ["accounting:read"], accessGranted: true },
-            { tenantId: "t1", organizationId: "o1", organizationName: "Alpha SARL", roleCode: "ACCOUNTANT",
-                permissions: ["accounting:read", "accounting:write"], accessGranted: true },
-            { tenantId: "t1", organizationId: "o1", organizationName: "Alpha SARL", roleCode: "AUDITOR",
-                permissions: ["accounting:read"], accessGranted: true },
-            { tenantId: "t1", organizationId: "o3", organizationName: "Non abonnée", roleCode: "COMPTABLE",
-                accessGranted: false, accessDeniedReason: "ORGANIZATION_NOT_SUBSCRIBED" },
+const isAccounting = (grant: RoleGrant) => extractAccountingRole(grantAuthorities(grant)) !== null;
+const ORG = { tenantId: "t1", organizationId: "o1", organizationName: "Ndam Distribution", accessGranted: true };
+const spaceLabel = (s: AccountingSpace) =>
+    s.level === "ORGANIZATION" ? "récapitulatif" : `${s.agency.name}:${extractAccountingRole(grantAuthorities(s.grant))}`;
+
+describe("organisations et espaces ACCOUNTING", () => {
+    it("écarte les organisations non abonnées et trie par nom", () => {
+        const { organizations } = groupAccountingOrganizations([
+            { ...ORG, organizationId: "o2", organizationName: "Zeta SA", scopeType: "ORGANIZATION", roleCode: "AIDE_COMPTABLE" },
+            { ...ORG, scopeType: "ORGANIZATION", roleCode: "ACCOUNTANT" },
+            { ...ORG, organizationId: "o3", organizationName: "Non abonnée", roleCode: "COMPTABLE",
+                accessGranted: false, accessDeniedReason: "Cette organisation n'a pas souscrit au service demandé." },
+        ], isAccounting);
+        assert.deepEqual(organizations.map((o) => o.organizationId), ["o1", "o2"]);
+    });
+
+    it("Jean, membre sans rôle comptable : aucune organisation, mais on sait pourquoi", () => {
+        const result = groupAccountingOrganizations([
+            { ...ORG, scopeType: "ORGANIZATION", roleCode: "SALES_AGENT", permissions: ["sales:read"] },
+        ], isAccounting);
+        assert.equal(result.organizations.length, 0);
+        assert.deepEqual(result.withoutAccountingRole, ["Ndam Distribution"]);
+    });
+
+    it("Paul, rôle d'organisation seulement : le récapitulatif, aucune agence", () => {
+        const { organizations } = groupAccountingOrganizations([
+            { ...ORG, scopeType: "ORGANIZATION", roleCode: "RESPONSABLE_COMPTABLE" },
+        ], isAccounting);
+        const spaces = buildAccountingSpaces(organizations[0], null);
+        assert.deepEqual(spaces.map(spaceLabel), ["récapitulatif"]);
+    });
+
+    it("Awa, rôles d'agence seulement : ses agences, chacune avec son propre rôle", () => {
+        const { organizations } = groupAccountingOrganizations([
+            { ...ORG, scopeType: "AGENCY", agencyId: "a-yde", agencyName: "Yaoundé", roleCode: "AIDE_COMPTABLE" },
+            { ...ORG, scopeType: "AGENCY", agencyId: "a-dla", agencyName: "Douala", roleCode: "COMPTABLE" },
+        ], isAccounting);
+        assert.equal(organizations[0].organizationGrant, null);
+        const spaces = buildAccountingSpaces(organizations[0], null);
+        assert.deepEqual(spaces.map(spaceLabel), ["Douala:COMPTABLE", "Yaoundé:AIDE_COMPTABLE"]);
+    });
+
+    it("Marie, les deux : récapitulatif en responsable, Douala en comptable, sans mélange", () => {
+        const { organizations } = groupAccountingOrganizations([
+            { ...ORG, scopeType: "ORGANIZATION", roleCode: "RESPONSABLE_COMPTABLE" },
+            { ...ORG, scopeType: "AGENCY", agencyId: "a-dla", agencyName: "Douala", roleCode: "COMPTABLE" },
+        ], isAccounting);
+        const spaces = buildAccountingSpaces(organizations[0], null);
+        assert.deepEqual(spaces.map(spaceLabel), ["récapitulatif", "Douala:COMPTABLE"]);
+        assert.deepEqual(spaces[0].grant.roleCodes, ["RESPONSABLE_COMPTABLE"]);
+    });
+
+    it("un rôle non comptable sur une agence ne l'ouvre pas", () => {
+        const { organizations } = groupAccountingOrganizations([
+            { ...ORG, scopeType: "ORGANIZATION", roleCode: "RESPONSABLE_COMPTABLE" },
+            { ...ORG, scopeType: "AGENCY", agencyId: "a-dla", agencyName: "Douala", roleCode: "CASHIER" },
+        ], isAccounting);
+        assert.deepEqual(organizations[0].agencyGrants, []);
+    });
+
+    it("ignore un rôle d'agence sans identifiant d'agence (réponse actuelle du Kernel)", () => {
+        const kernelToday: KernelWorkspace = {
+            tenantId: "t1", organizationId: "a-dla", scopeType: "AGENCY", roleCode: "COMPTABLE", accessGranted: true,
+        };
+        assert.equal(groupAccountingOrganizations([kernelToday], isAccounting).organizations.length, 0);
+    });
+
+    it("complète les agences avec la liste du Kernel et écarte les agences fermées", () => {
+        const { organizations } = groupAccountingOrganizations([
+            { ...ORG, scopeType: "AGENCY", agencyId: "a-dla", roleCode: "COMPTABLE" },
+            { ...ORG, scopeType: "AGENCY", agencyId: "a-old", roleCode: "COMPTABLE" },
+        ], isAccounting);
+        const agencies = toAccountingAgencies([
+            { id: "a-dla", shortName: "Douala Akwa", city: "Douala", isHeadquarter: true },
+            { id: "a-old", name: "Ancienne", active: false },
         ]);
-        assert.deepEqual(orgs.map((o) => o.organizationId), ["o1", "o2"]);
-        assert.deepEqual(orgs[0].roleCodes, ["ACCOUNTANT", "AUDITOR"]);
-        assert.deepEqual(orgs[0].permissions, ["accounting:read", "accounting:write"]);
+        const spaces = buildAccountingSpaces(organizations[0], agencies);
+        assert.deepEqual(spaces.map(spaceLabel), ["Douala Akwa:COMPTABLE"]);
     });
 
     it("lit l'enveloppe { data } des réponses du Kernel", () => {

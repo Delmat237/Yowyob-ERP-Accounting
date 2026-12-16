@@ -7,7 +7,7 @@ import { useAccountingChoiceStore } from '@/hooks/use-accounting-choice-store';
 const SESSION_KEYS = [
     'auth_token', 'refresh_token', 'user',
     'organization_id', 'organization_name', 'tenant_id',
-    'agency_id', 'agency_name',
+    'agency_id', 'agency_name', 'workspace_level',
 ];
 
 /** Lit le token courant (null hors navigateur). */

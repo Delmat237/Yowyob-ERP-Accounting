@@ -4,12 +4,16 @@ import { apiUrl } from '@/lib/api-base';
 import { clearAccountingChoice } from '@/lib/accounting-choice';
 import { clearUiState } from '@/lib/clear-ui-state';
 import { useAccountingChoiceStore } from '@/hooks/use-accounting-choice-store';
+import { extractAccountingRole } from '@/lib/accounting-role';
 import {
+    grantAuthorities,
     groupAccountingOrganizations,
     toAccountingAgencies,
     unwrapKernelData,
     type AccountingAgency,
     type AccountingOrganization,
+    type AccountingOrganizations,
+    type AccountingSpace,
     type KernelAgency,
     type KernelWorkspace,
 } from '@/lib/sso-core';
@@ -17,12 +21,15 @@ import type { User } from '@/src/lib/models/User';
 
 /**
  * Choix de l'espace de travail après la connexion : organisation (abonnée à
- * ACCOUNTING) puis agence. Organisations et agences sont lues dans le Kernel,
- * via le relais `/api/kernel/**` du backend : KSM Accounting ne les gère plus.
+ * ACCOUNTING), puis récapitulatif de l'organisation ou agence, selon les rôles
+ * comptables de la personne à chaque niveau. Organisations, agences et rôles sont
+ * lus dans le Kernel, via le relais `/api/kernel/**` du backend.
  */
 
 export const AGENCY_ID_KEY = 'agency_id';
 export const AGENCY_NAME_KEY = 'agency_name';
+/** Niveau de l'espace choisi : `ORGANIZATION` (récapitulatif) ou `AGENCY`. */
+export const WORKSPACE_LEVEL_KEY = 'workspace_level';
 
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
     const token = localStorage.getItem('auth_token');
@@ -47,21 +54,32 @@ async function kernelGet<T>(path: string, headers?: Record<string, string>): Pro
     return unwrapKernelData<T>(await res.json());
 }
 
-/** Organisations de l'utilisateur où l'accès à la comptabilité est accordé. */
-export async function fetchAccountingOrganizations(): Promise<AccountingOrganization[]> {
+/** Organisations abonnées où l'utilisateur a un rôle comptable, d'organisation ou d'agence. */
+export async function fetchAccountingOrganizations(): Promise<AccountingOrganizations> {
     const workspaces = await kernelGet<KernelWorkspace[]>(
         '/api/kernel/auth/me/workspaces?serviceCode=ACCOUNTING',
     );
-    return groupAccountingOrganizations(workspaces ?? []);
+    return groupAccountingOrganizations(
+        workspaces ?? [],
+        (grant) => extractAccountingRole(grantAuthorities(grant)) !== null,
+    );
 }
 
-/** Agences actives d'une organisation. */
-export async function fetchOrganizationAgencies(organization: AccountingOrganization): Promise<AccountingAgency[]> {
-    const agencies = await kernelGet<KernelAgency[]>(
-        `/api/kernel/organizations/${encodeURIComponent(organization.organizationId)}/agencies`,
-        { 'X-Organization-Id': organization.organizationId, 'X-Tenant-Id': organization.tenantId },
-    );
-    return toAccountingAgencies(agencies ?? []);
+/**
+ * Agences actives d'une organisation, pour compléter les noms et écarter les agences
+ * fermées. Une personne d'agence n'a pas forcément le droit de lire cette liste :
+ * on renvoie alors null et on s'en tient à ce que disent ses rôles.
+ */
+export async function fetchOrganizationAgencies(organization: AccountingOrganization): Promise<AccountingAgency[] | null> {
+    try {
+        const agencies = await kernelGet<KernelAgency[]>(
+            `/api/kernel/organizations/${encodeURIComponent(organization.organizationId)}/agencies`,
+            { 'X-Organization-Id': organization.organizationId, 'X-Tenant-Id': organization.tenantId },
+        );
+        return toAccountingAgencies(agencies ?? []);
+    } catch {
+        return null;
+    }
 }
 
 type KernelUserAccount = {
@@ -84,16 +102,18 @@ export async function fetchCurrentUserProfile(): Promise<KernelUserAccount | nul
 }
 
 /**
- * Enregistre l'espace choisi : tenant, organisation, agence et utilisateur
- * (avec les rôles de cette organisation, qui fixent son rôle comptable).
+ * Enregistre l'espace choisi : tenant, organisation, agence éventuelle et utilisateur.
+ * Les rôles enregistrés sont ceux du niveau choisi seulement : rôle d'organisation dans
+ * le récapitulatif, rôle de l'agence dans une agence.
  */
 export function applyWorkspaceSelection(params: {
     organization: AccountingOrganization;
-    agency: AccountingAgency | null;
+    space: AccountingSpace;
     profile: KernelUserAccount | null;
     userId?: string | null;
 }): User {
-    const { organization, agency, profile } = params;
+    const { organization, space, profile } = params;
+    const agency: AccountingAgency | null = space.level === 'AGENCY' ? space.agency : null;
     const user: User = {
         id: profile?.id ?? params.userId ?? undefined,
         email: profile?.email,
@@ -101,13 +121,14 @@ export function applyWorkspaceSelection(params: {
         lastName: profile?.lastName,
         businessActorId: profile?.businessActorId,
         organizationId: organization.organizationId,
-        roles: [...organization.roleCodes, ...organization.permissions],
+        roles: grantAuthorities(space.grant),
     };
 
     localStorage.setItem('user', JSON.stringify(user));
     localStorage.setItem('tenant_id', organization.tenantId);
     localStorage.setItem('organization_id', organization.organizationId);
     localStorage.setItem('organization_name', organization.name);
+    localStorage.setItem(WORKSPACE_LEVEL_KEY, space.level);
     if (agency) {
         localStorage.setItem(AGENCY_ID_KEY, agency.agencyId);
         localStorage.setItem(AGENCY_NAME_KEY, agency.name);

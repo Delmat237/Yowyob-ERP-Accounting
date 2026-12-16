@@ -123,7 +123,12 @@ export function checkCallback(
 
 // ─── Organisations et agences (réponses du Kernel) ──────────────────────────
 
-/** Entrée de `GET /api/auth/me/workspaces?serviceCode=ACCOUNTING` (une par rôle et organisation). */
+/**
+ * Entrée de `GET /api/auth/me/workspaces?serviceCode=ACCOUNTING` : une par rôle attribué.
+ * `scopeType` dit si le rôle porte sur toute l'organisation (`ORGANIZATION`) ou sur une
+ * agence (`AGENCY`). Pour un rôle d'agence, le Kernel doit renvoyer l'organisation de
+ * l'agence dans `organizationId` et l'agence dans `agencyId` / `agencyName`.
+ */
 export type KernelWorkspace = {
     tenantId?: string | null;
     organizationId?: string | null;
@@ -133,31 +138,81 @@ export type KernelWorkspace = {
     roleCode?: string | null;
     roleName?: string | null;
     scopeType?: string | null;
+    agencyId?: string | null;
+    agencyCode?: string | null;
+    agencyName?: string | null;
     permissions?: string[] | null;
     serviceCode?: string | null;
     accessGranted?: boolean | null;
     accessDeniedReason?: string | null;
 };
 
-/** Organisation proposée à l'utilisateur, avec tous ses rôles dans cette organisation. */
+/** Rôles détenus à UN niveau : toute l'organisation, ou une agence. Jamais mélangés. */
+export type RoleGrant = {
+    roleCodes: string[];
+    permissions: string[];
+};
+
+/** Rôle(s) d'une personne sur une agence précise. */
+export type AgencyGrant = RoleGrant & {
+    agencyId: string;
+    agencyCode: string | null;
+    agencyName: string | null;
+};
+
+/**
+ * Organisation proposée à l'utilisateur. Deux niveaux de rôle, indépendants :
+ * - `organizationGrant` : rôle comptable d'organisation, qui ouvre le récapitulatif
+ *   de toutes les agences ;
+ * - `agencyGrants` : rôles comptables d'agence, chacun n'ouvrant que son agence.
+ * Un rôle d'organisation n'ouvre pas l'espace d'une agence : il faut un rôle sur l'agence.
+ */
 export type AccountingOrganization = {
     organizationId: string;
     tenantId: string;
     code: string | null;
     name: string;
     logoUri: string | null;
-    roleCodes: string[];
-    permissions: string[];
+    organizationGrant: RoleGrant | null;
+    agencyGrants: AgencyGrant[];
 };
 
+export type AccountingOrganizations = {
+    /** Organisations où l'utilisateur a au moins un rôle comptable. */
+    organizations: AccountingOrganization[];
+    /** Organisations abonnées où il est membre, mais sans aucun rôle comptable. */
+    withoutAccountingRole: string[];
+};
+
+function addRoles(grant: RoleGrant, ws: KernelWorkspace): void {
+    if (ws.roleCode && !grant.roleCodes.includes(ws.roleCode)) grant.roleCodes.push(ws.roleCode);
+    for (const p of ws.permissions ?? []) {
+        if (p && !grant.permissions.includes(p)) grant.permissions.push(p);
+    }
+}
+
+/** Toutes les autorités d'un niveau, pour en déduire le rôle comptable. */
+export function grantAuthorities(grant: RoleGrant): string[] {
+    return [...grant.roleCodes, ...grant.permissions];
+}
+
 /**
- * Regroupe les espaces par organisation et ne garde que ceux où l'accès à
- * ACCOUNTING est accordé (organisation abonnée et utilisateur habilité).
+ * Regroupe les rôles par organisation, en séparant rôle d'organisation et rôles
+ * d'agence. Ne garde que les organisations abonnées (accès accordé par le Kernel)
+ * et, à chaque niveau, les rôles reconnus comme comptables par `isAccountingGrant`.
+ * Un rôle d'agence sans identifiant d'agence est ignoré : on ne saurait pas quoi ouvrir.
  */
-export function groupAccountingOrganizations(workspaces: KernelWorkspace[]): AccountingOrganization[] {
+export function groupAccountingOrganizations(
+    workspaces: KernelWorkspace[],
+    isAccountingGrant: (grant: RoleGrant) => boolean,
+): AccountingOrganizations {
     const byOrg = new Map<string, AccountingOrganization>();
     for (const ws of workspaces ?? []) {
         if (!ws || ws.accessGranted !== true || !ws.organizationId || !ws.tenantId) continue;
+        const scope = (ws.scopeType ?? 'ORGANIZATION').trim().toUpperCase();
+        if (scope !== 'ORGANIZATION' && scope !== 'AGENCY') continue;
+        if (scope === 'AGENCY' && !ws.agencyId) continue;
+
         let org = byOrg.get(ws.organizationId);
         if (!org) {
             org = {
@@ -166,17 +221,45 @@ export function groupAccountingOrganizations(workspaces: KernelWorkspace[]): Acc
                 code: ws.organizationCode ?? null,
                 name: (ws.organizationName || ws.organizationCode || 'Organisation').trim(),
                 logoUri: ws.organizationLogoUri ?? null,
-                roleCodes: [],
-                permissions: [],
+                organizationGrant: null,
+                agencyGrants: [],
             };
             byOrg.set(ws.organizationId, org);
         }
-        if (ws.roleCode && !org.roleCodes.includes(ws.roleCode)) org.roleCodes.push(ws.roleCode);
-        for (const p of ws.permissions ?? []) {
-            if (p && !org.permissions.includes(p)) org.permissions.push(p);
+
+        if (scope === 'ORGANIZATION') {
+            org.organizationGrant ??= { roleCodes: [], permissions: [] };
+            addRoles(org.organizationGrant, ws);
+        } else {
+            let grant = org.agencyGrants.find((g) => g.agencyId === ws.agencyId);
+            if (!grant) {
+                grant = {
+                    agencyId: ws.agencyId as string,
+                    agencyCode: ws.agencyCode ?? null,
+                    agencyName: ws.agencyName?.trim() || null,
+                    roleCodes: [],
+                    permissions: [],
+                };
+                org.agencyGrants.push(grant);
+            }
+            addRoles(grant, ws);
         }
     }
-    return [...byOrg.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+
+    const organizations: AccountingOrganization[] = [];
+    const withoutAccountingRole: string[] = [];
+    for (const org of byOrg.values()) {
+        if (org.organizationGrant && !isAccountingGrant(org.organizationGrant)) org.organizationGrant = null;
+        org.agencyGrants = org.agencyGrants.filter(isAccountingGrant);
+        if (org.organizationGrant || org.agencyGrants.length > 0) {
+            organizations.push(org);
+        } else {
+            withoutAccountingRole.push(org.name);
+        }
+    }
+    organizations.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+    withoutAccountingRole.sort((a, b) => a.localeCompare(b, 'fr'));
+    return { organizations, withoutAccountingRole };
 }
 
 /** Entrée de `GET /api/organizations/{organizationId}/agencies` (champs utiles). */
@@ -212,6 +295,47 @@ export function toAccountingAgencies(agencies: KernelAgency[]): AccountingAgency
             isHeadquarter: a.isHeadquarter === true,
         }))
         .sort((a, b) => Number(b.isHeadquarter) - Number(a.isHeadquarter) || a.name.localeCompare(b.name, 'fr'));
+}
+
+/**
+ * Espace de travail où l'on entre : le récapitulatif de l'organisation, ou une agence.
+ * Le rôle appliqué est celui de CE niveau, jamais celui de l'autre.
+ */
+export type AccountingSpace =
+    | { level: 'ORGANIZATION'; grant: RoleGrant }
+    | { level: 'AGENCY'; agency: AccountingAgency; grant: RoleGrant };
+
+/**
+ * Espaces ouverts à l'utilisateur dans une organisation : le récapitulatif s'il a un
+ * rôle d'organisation, puis chaque agence où il a un rôle d'agence. `agencies` (liste
+ * du Kernel, si lisible) complète noms et villes et écarte les agences fermées ; sans
+ * elle, on garde ce que disent les rôles.
+ */
+export function buildAccountingSpaces(
+    organization: AccountingOrganization,
+    agencies: AccountingAgency[] | null,
+): AccountingSpace[] {
+    const spaces: AccountingSpace[] = [];
+    if (organization.organizationGrant) {
+        spaces.push({ level: 'ORGANIZATION', grant: organization.organizationGrant });
+    }
+    const agencySpaces: Extract<AccountingSpace, { level: 'AGENCY' }>[] = [];
+    for (const grant of organization.agencyGrants) {
+        const known = agencies?.find((a) => a.agencyId === grant.agencyId);
+        if (agencies && !known) continue; // agence fermée ou supprimée
+        const agency: AccountingAgency = known ?? {
+            agencyId: grant.agencyId,
+            code: grant.agencyCode,
+            name: grant.agencyName || grant.agencyCode || 'Agence',
+            city: null,
+            isHeadquarter: false,
+        };
+        agencySpaces.push({ level: 'AGENCY', agency, grant });
+    }
+    agencySpaces.sort((a, b) =>
+        Number(b.agency.isHeadquarter) - Number(a.agency.isHeadquarter)
+        || a.agency.name.localeCompare(b.agency.name, 'fr'));
+    return [...spaces, ...agencySpaces];
 }
 
 /** Les réponses du Kernel sont enveloppées dans `{ success, data, message }`. */

@@ -76,7 +76,7 @@ export function LoginModal({ isOpen, onClose }: LoginModalProps) {
 
                 <p className="flex items-start gap-2 text-xs text-gray-500 pt-2">
                     <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
-                    Vous serez redirigé vers le portail sécurisé auth.yowyob.com, puis ramené ici pour choisir votre organisation et votre agence.
+                    Vous serez redirigé vers le portail sécurisé Yowyob, puis ramené ici pour choisir votre organisation et votre espace de travail.
                 </p>
             </DialogContent>
         </Dialog>

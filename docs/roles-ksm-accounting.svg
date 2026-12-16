@@ -1,0 +1,206 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1570" viewBox="0 0 1400 1570" font-family="DejaVu Sans, Arial, sans-serif">
+  <defs>
+    <marker id="fleche" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+  </defs>
+
+  <rect width="1400" height="1570" fill="#f8fafc"/>
+
+  <!-- En-tête -->
+  <text x="50" y="62" font-size="30" font-weight="bold" fill="#0f172a">Gestion des rôles dans KSM Accounting</text>
+  <text x="50" y="94" font-size="15" fill="#475569">Le Kernel Core détient les rôles et leurs attributions. KSM Accounting en déduit l'espace, la page d'arrivée et les droits.</text>
+
+  <!-- 1. Deux niveaux -->
+  <text x="50" y="145" font-size="20" font-weight="bold" fill="#0f172a">1. Deux niveaux de rôles, jamais mélangés</text>
+  <rect x="50" y="160" width="1300" height="330" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+
+  <rect x="300" y="180" width="220" height="44" rx="8" fill="#f1f5f9" stroke="#94a3b8"/>
+  <text x="410" y="207" font-size="14" font-weight="bold" fill="#334155" text-anchor="middle">Tenant (client Yowyob)</text>
+  <line x1="410" y1="224" x2="410" y2="246" stroke="#94a3b8" stroke-width="2"/>
+
+  <rect x="200" y="246" width="420" height="74" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+  <text x="410" y="274" font-size="15" font-weight="bold" fill="#1e3a8a" text-anchor="middle">Organisation abonnée à ACCOUNTING</text>
+  <text x="410" y="300" font-size="13" fill="#1e3a8a" text-anchor="middle">Espace : récapitulatif de toutes les agences</text>
+
+  <path d="M410,320 V335 M270,335 H550 M270,335 V350 M550,335 V350" stroke="#64748b" stroke-width="2" fill="none"/>
+
+  <rect x="140" y="350" width="260" height="64" rx="10" fill="#d1fae5" stroke="#059669" stroke-width="2"/>
+  <text x="270" y="377" font-size="15" font-weight="bold" fill="#064e3b" text-anchor="middle">Agence Douala</text>
+  <text x="270" y="399" font-size="12.5" fill="#064e3b" text-anchor="middle">Espace : sa propre comptabilité</text>
+
+  <rect x="420" y="350" width="260" height="64" rx="10" fill="#d1fae5" stroke="#059669" stroke-width="2"/>
+  <text x="550" y="377" font-size="15" font-weight="bold" fill="#064e3b" text-anchor="middle">Agence Yaoundé</text>
+  <text x="550" y="399" font-size="12.5" fill="#064e3b" text-anchor="middle">Espace : sa propre comptabilité</text>
+
+  <text x="410" y="450" font-size="13" font-style="italic" fill="#475569" text-anchor="middle">Comptabilité de l'organisation = consolidation des comptabilités de ses agences</text>
+
+  <rect x="740" y="182" width="590" height="140" rx="10" fill="#eff6ff" stroke="#93c5fd"/>
+  <rect x="740" y="182" width="7" height="140" rx="3" fill="#2563eb"/>
+  <text x="764" y="212" font-size="16" font-weight="bold" fill="#1e3a8a">Rôle d'organisation <tspan font-weight="normal" font-size="13" fill="#3b82f6">(portée ORGANIZATION)</tspan></text>
+  <text x="764" y="240" font-size="14" fill="#1e293b">• Ouvre l'espace Organisation : la vue d'ensemble et le</text>
+  <text x="764" y="260" font-size="14" fill="#1e293b">   récapitulatif comptable de toutes les agences</text>
+  <text x="764" y="288" font-size="14" fill="#1e293b">• <tspan font-weight="bold">N'ouvre pas</tspan> la comptabilité d'une agence : il faut</text>
+  <text x="764" y="308" font-size="14" fill="#1e293b">   un rôle sur cette agence</text>
+
+  <rect x="740" y="336" width="590" height="140" rx="10" fill="#ecfdf5" stroke="#6ee7b7"/>
+  <rect x="740" y="336" width="7" height="140" rx="3" fill="#059669"/>
+  <text x="764" y="366" font-size="16" font-weight="bold" fill="#064e3b">Rôle d'agence <tspan font-weight="normal" font-size="13" fill="#059669">(portée AGENCY)</tspan></text>
+  <text x="764" y="394" font-size="14" fill="#1e293b">• Ouvre uniquement l'espace de cette agence</text>
+  <text x="764" y="422" font-size="14" fill="#1e293b">• Une personne peut avoir un rôle dans plusieurs agences,</text>
+  <text x="764" y="442" font-size="14" fill="#1e293b">   avec un rôle différent dans chacune</text>
+
+  <rect x="50" y="504" width="1300" height="44" rx="8" fill="#fef3c7" stroke="#f59e0b"/>
+  <text x="70" y="532" font-size="14" fill="#78350f"><tspan font-weight="bold">Règle : </tspan>tous sont membres de l'organisation, mais seul un rôle comptable ouvre un espace, et toujours à son propre niveau.</text>
+
+  <!-- 2. Rôles comptables -->
+  <text x="50" y="592" font-size="20" font-weight="bold" fill="#0f172a">2. Les trois rôles comptables</text>
+  <rect x="50" y="606" width="1300" height="230" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+  <path d="M60,606 H1340 A10,10 0 0 1 1350,616 V644 H50 V616 A10,10 0 0 1 60,606 z" fill="#0f172a"/>
+  <text x="70" y="631" font-size="14" font-weight="bold" fill="#ffffff">Rôle KSM</text>
+  <text x="300" y="631" font-size="14" font-weight="bold" fill="#ffffff">Codes de rôle dans le Kernel</text>
+  <text x="770" y="631" font-size="14" font-weight="bold" fill="#ffffff">Page d'arrivée</text>
+  <text x="1020" y="631" font-size="14" font-weight="bold" fill="#ffffff">Ce qu'il peut faire</text>
+
+  <line x1="50" y1="708" x2="1350" y2="708" stroke="#e2e8f0"/>
+  <line x1="50" y1="772" x2="1350" y2="772" stroke="#e2e8f0"/>
+
+  <circle cx="76" cy="671" r="7" fill="#7c3aed"/>
+  <text x="92" y="676" font-size="14" font-weight="bold" fill="#0f172a">Responsable comptable</text>
+  <text x="300" y="668" font-size="13" font-family="DejaVu Sans Mono, monospace" fill="#334155">RESPONSABLE_COMPTABLE · ACCOUNTING_RESPONSABLE</text>
+  <text x="300" y="690" font-size="13" font-family="DejaVu Sans Mono, monospace" fill="#334155">OWNER · ORGANIZATION_ADMIN · ADMIN</text>
+  <text x="770" y="681" font-size="14" fill="#0f172a">Tableau de bord</text>
+  <text x="1020" y="668" font-size="13.5" fill="#334155">Tout, dont la clôture, le verrouillage</text>
+  <text x="1020" y="690" font-size="13.5" fill="#334155">des périodes et le paramétrage</text>
+
+  <circle cx="76" cy="735" r="7" fill="#0891b2"/>
+  <text x="92" y="740" font-size="15" font-weight="bold" fill="#0f172a">Comptable</text>
+  <text x="300" y="745" font-size="13" font-family="DejaVu Sans Mono, monospace" fill="#334155">COMPTABLE · ACCOUNTANT · ACCOUNTING_COMPTABLE</text>
+  <text x="770" y="745" font-size="14" fill="#0f172a">Écritures</text>
+  <text x="1020" y="732" font-size="13.5" fill="#334155">Saisir et valider les écritures ;</text>
+  <text x="1020" y="754" font-size="13.5" fill="#334155">gérer comptes, journaux et taxes</text>
+
+  <circle cx="76" cy="799" r="7" fill="#d97706"/>
+  <text x="92" y="804" font-size="15" font-weight="bold" fill="#0f172a">Aide-comptable</text>
+  <text x="300" y="809" font-size="13" font-family="DejaVu Sans Mono, monospace" fill="#334155">AIDE_COMPTABLE · ACCOUNTING_AIDE_COMPTABLE</text>
+  <text x="770" y="796" font-size="14" fill="#0f172a">Saisie semi-automatique</text>
+  <text x="770" y="818" font-size="14" fill="#0f172a">(brouillards)</text>
+  <text x="1020" y="796" font-size="13.5" fill="#334155">Consulter, saisir des brouillons</text>
+  <text x="1020" y="818" font-size="13.5" fill="#334155">à faire valider</text>
+
+  <text x="50" y="862" font-size="13" fill="#475569">Ces rôles sont attribués dans le Kernel, avec la portée organisation ou agence. À la connexion, c'est le rôle du niveau choisi qui s'applique.</text>
+
+  <!-- 3. Profils -->
+  <text x="50" y="912" font-size="20" font-weight="bold" fill="#0f172a">3. Les quatre profils possibles dans une organisation</text>
+
+  <!-- Jean -->
+  <rect x="50" y="926" width="310" height="302" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+  <path d="M62,926 H348 A12,12 0 0 1 360,938 V980 H50 V938 A12,12 0 0 1 62,926 z" fill="#f1f5f9"/>
+  <text x="68" y="952" font-size="17" font-weight="bold" fill="#0f172a">Jean</text>
+  <text x="68" y="971" font-size="12.5" fill="#475569">Membre, sans rôle comptable</text>
+  <text x="68" y="1006" font-size="12" font-weight="bold" fill="#64748b">RÔLE D'ORGANISATION</text>
+  <text x="68" y="1026" font-size="14" fill="#94a3b8">—</text>
+  <text x="68" y="1053" font-size="12" font-weight="bold" fill="#64748b">RÔLES D'AGENCE</text>
+  <text x="68" y="1073" font-size="14" fill="#94a3b8">—</text>
+  <line x1="68" y1="1108" x2="342" y2="1108" stroke="#e2e8f0"/>
+  <text x="68" y="1131" font-size="12" font-weight="bold" fill="#64748b">À LA CONNEXION</text>
+  <text x="68" y="1153" font-size="13.5" font-weight="bold" fill="#b91c1c">Accès refusé</text>
+  <text x="68" y="1172" font-size="13.5" fill="#334155">Message : « aucun rôle comptable</text>
+  <text x="68" y="1191" font-size="13.5" fill="#334155">dans cette organisation »</text>
+
+  <!-- Paul -->
+  <rect x="380" y="926" width="310" height="302" rx="12" fill="#ffffff" stroke="#93c5fd"/>
+  <path d="M392,926 H678 A12,12 0 0 1 690,938 V980 H380 V938 A12,12 0 0 1 392,926 z" fill="#dbeafe"/>
+  <text x="398" y="952" font-size="17" font-weight="bold" fill="#1e3a8a">Paul</text>
+  <text x="398" y="971" font-size="12.5" fill="#1e3a8a">Rôle d'organisation seulement</text>
+  <text x="398" y="1006" font-size="12" font-weight="bold" fill="#64748b">RÔLE D'ORGANISATION</text>
+  <text x="398" y="1026" font-size="14" fill="#1d4ed8">Responsable comptable</text>
+  <text x="398" y="1053" font-size="12" font-weight="bold" fill="#64748b">RÔLES D'AGENCE</text>
+  <text x="398" y="1073" font-size="14" fill="#94a3b8">—</text>
+  <line x1="398" y1="1108" x2="672" y2="1108" stroke="#e2e8f0"/>
+  <text x="398" y="1131" font-size="12" font-weight="bold" fill="#64748b">À LA CONNEXION</text>
+  <text x="398" y="1153" font-size="13.5" fill="#334155">Entre directement dans le</text>
+  <text x="398" y="1172" font-size="13.5" fill="#334155">récapitulatif (tableau de bord)</text>
+  <text x="398" y="1191" font-size="13.5" fill="#b91c1c">N'ouvre aucune agence</text>
+
+  <!-- Awa -->
+  <rect x="710" y="926" width="310" height="302" rx="12" fill="#ffffff" stroke="#6ee7b7"/>
+  <path d="M722,926 H1008 A12,12 0 0 1 1020,938 V980 H710 V938 A12,12 0 0 1 722,926 z" fill="#d1fae5"/>
+  <text x="728" y="952" font-size="17" font-weight="bold" fill="#064e3b">Awa</text>
+  <text x="728" y="971" font-size="12.5" fill="#064e3b">Rôles d'agence seulement</text>
+  <text x="728" y="1006" font-size="12" font-weight="bold" fill="#64748b">RÔLE D'ORGANISATION</text>
+  <text x="728" y="1026" font-size="14" fill="#94a3b8">—</text>
+  <text x="728" y="1053" font-size="12" font-weight="bold" fill="#64748b">RÔLES D'AGENCE</text>
+  <text x="728" y="1073" font-size="14" fill="#047857">Comptable à Douala</text>
+  <text x="728" y="1092" font-size="14" fill="#047857">Aide-comptable à Yaoundé</text>
+  <line x1="728" y1="1108" x2="1002" y2="1108" stroke="#e2e8f0"/>
+  <text x="728" y="1131" font-size="12" font-weight="bold" fill="#64748b">À LA CONNEXION</text>
+  <text x="728" y="1153" font-size="13.5" fill="#334155">Doit choisir une de ses agences :</text>
+  <text x="728" y="1172" font-size="13.5" fill="#334155">Douala → Comptable</text>
+  <text x="728" y="1191" font-size="13.5" fill="#334155">Yaoundé → Aide-comptable</text>
+  <text x="728" y="1210" font-size="13.5" fill="#b91c1c">Pas de récapitulatif</text>
+
+  <!-- Marie -->
+  <rect x="1040" y="926" width="310" height="302" rx="12" fill="#ffffff" stroke="#c4b5fd"/>
+  <path d="M1052,926 H1338 A12,12 0 0 1 1350,938 V980 H1040 V938 A12,12 0 0 1 1052,926 z" fill="#ede9fe"/>
+  <text x="1058" y="952" font-size="17" font-weight="bold" fill="#4c1d95">Marie</text>
+  <text x="1058" y="971" font-size="12.5" fill="#4c1d95">Les deux niveaux</text>
+  <text x="1058" y="1006" font-size="12" font-weight="bold" fill="#64748b">RÔLE D'ORGANISATION</text>
+  <text x="1058" y="1026" font-size="14" fill="#1d4ed8">Responsable comptable</text>
+  <text x="1058" y="1053" font-size="12" font-weight="bold" fill="#64748b">RÔLES D'AGENCE</text>
+  <text x="1058" y="1073" font-size="14" fill="#047857">Comptable à Douala</text>
+  <line x1="1058" y1="1108" x2="1332" y2="1108" stroke="#e2e8f0"/>
+  <text x="1058" y="1131" font-size="12" font-weight="bold" fill="#64748b">À LA CONNEXION</text>
+  <text x="1058" y="1153" font-size="13.5" fill="#334155">Choisit son espace :</text>
+  <text x="1058" y="1172" font-size="13.5" fill="#334155">Récapitulatif → Responsable</text>
+  <text x="1058" y="1191" font-size="13.5" fill="#334155">Douala → Comptable</text>
+  <text x="1058" y="1210" font-size="13.5" fill="#b91c1c">Yaoundé : pas d'accès</text>
+
+  <!-- 4. Parcours -->
+  <text x="50" y="1282" font-size="20" font-weight="bold" fill="#0f172a">4. Le parcours de connexion</text>
+
+  <rect x="50" y="1298" width="290" height="124" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+  <circle cx="80" cy="1328" r="16" fill="#0f172a"/>
+  <text x="80" y="1333" font-size="15" font-weight="bold" fill="#ffffff" text-anchor="middle">1</text>
+  <text x="106" y="1334" font-size="15" font-weight="bold" fill="#0f172a">Portail YowAuth</text>
+  <text x="68" y="1366" font-size="13" fill="#334155">Connexion ou création de</text>
+  <text x="68" y="1385" font-size="13" fill="#334155">compte sur le portail</text>
+  <text x="68" y="1404" font-size="13" fill="#334155">sécurisé Yowyob</text>
+  <line x1="342" y1="1360" x2="383" y2="1360" stroke="#475569" stroke-width="2" marker-end="url(#fleche)"/>
+
+  <rect x="386" y="1298" width="290" height="124" rx="12" fill="#ffffff" stroke="#93c5fd"/>
+  <circle cx="416" cy="1328" r="16" fill="#0f172a"/>
+  <text x="416" y="1333" font-size="15" font-weight="bold" fill="#ffffff" text-anchor="middle">2</text>
+  <text x="442" y="1334" font-size="15" font-weight="bold" fill="#0f172a">Organisation</text>
+  <text x="404" y="1366" font-size="13" fill="#334155">Parmi celles abonnées à</text>
+  <text x="404" y="1385" font-size="13" fill="#334155">ACCOUNTING où l'on a au</text>
+  <text x="404" y="1404" font-size="13" fill="#334155">moins un rôle comptable</text>
+  <line x1="678" y1="1360" x2="719" y2="1360" stroke="#475569" stroke-width="2" marker-end="url(#fleche)"/>
+
+  <rect x="722" y="1298" width="290" height="124" rx="12" fill="#ffffff" stroke="#6ee7b7"/>
+  <circle cx="752" cy="1328" r="16" fill="#0f172a"/>
+  <text x="752" y="1333" font-size="15" font-weight="bold" fill="#ffffff" text-anchor="middle">3</text>
+  <text x="778" y="1334" font-size="15" font-weight="bold" fill="#0f172a">Espace</text>
+  <text x="740" y="1366" font-size="13" fill="#334155">Récapitulatif (rôle d'organisation)</text>
+  <text x="740" y="1385" font-size="13" fill="#334155">ou une de ses agences.</text>
+  <text x="740" y="1404" font-size="13" fill="#334155">Automatique si un seul choix</text>
+  <line x1="1014" y1="1360" x2="1055" y2="1360" stroke="#475569" stroke-width="2" marker-end="url(#fleche)"/>
+
+  <rect x="1058" y="1298" width="292" height="124" rx="12" fill="#ffffff" stroke="#c4b5fd"/>
+  <circle cx="1088" cy="1328" r="16" fill="#0f172a"/>
+  <text x="1088" y="1333" font-size="15" font-weight="bold" fill="#ffffff" text-anchor="middle">4</text>
+  <text x="1114" y="1334" font-size="15" font-weight="bold" fill="#0f172a">Page du rôle</text>
+  <text x="1076" y="1366" font-size="13" fill="#334155">Tableau de bord, écritures ou</text>
+  <text x="1076" y="1385" font-size="13" fill="#334155">saisie, selon le rôle de</text>
+  <text x="1076" y="1404" font-size="13" fill="#334155">l'espace choisi</text>
+
+  <text x="50" y="1450" font-size="13" fill="#475569">Le menu utilisateur « Changer d'organisation / d'agence » ramène à l'étape 2. La déconnexion ferme aussi la session Yowyob.</text>
+
+  <!-- Pied : qui fait quoi -->
+  <rect x="50" y="1474" width="1300" height="70" rx="10" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <line x1="700" y1="1486" x2="700" y2="1532" stroke="#cbd5e1"/>
+  <text x="70" y="1502" font-size="14" font-weight="bold" fill="#6d28d9">Le Kernel Core gère</text>
+  <text x="70" y="1526" font-size="13" fill="#334155">les utilisateurs, organisations, agences, abonnements, rôles et attributions</text>
+  <text x="720" y="1502" font-size="14" font-weight="bold" fill="#0f766e">KSM Accounting gère</text>
+  <text x="720" y="1526" font-size="13" fill="#334155">le choix de l'espace, la page d'arrivée et les droits écran par écran</text>
+</svg>
