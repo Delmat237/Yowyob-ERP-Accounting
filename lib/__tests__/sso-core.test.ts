@@ -107,7 +107,7 @@ describe("organisations et espaces ACCOUNTING", () => {
     it("écarte les organisations non abonnées et trie par nom", () => {
         const { organizations } = groupAccountingOrganizations([
             { ...ORG, organizationId: "o2", organizationName: "Zeta SA", scopeType: "ORGANIZATION", roleCode: "AIDE_COMPTABLE" },
-            { ...ORG, scopeType: "ORGANIZATION", roleCode: "ACCOUNTANT" },
+            { ...ORG, scopeType: "ORGANIZATION", roleCode: "COMPTABLE" },
             { ...ORG, organizationId: "o3", organizationName: "Non abonnée", roleCode: "COMPTABLE",
                 accessGranted: false, accessDeniedReason: "Cette organisation n'a pas souscrit au service demandé." },
         ], isAccounting);
@@ -200,13 +200,21 @@ describe("agences", () => {
 
 describe("rôle comptable et page d'arrivée", () => {
     it("traduit les codes de rôle du Kernel", () => {
-        assert.equal(extractAccountingRole(["ORGANIZATION_ADMIN"]), "RESPONSABLE_COMPTABLE");
-        assert.equal(extractAccountingRole(["ROLE_OWNER#TENANT"]), "RESPONSABLE_COMPTABLE");
-        assert.equal(extractAccountingRole(["ACCOUNTANT", "accounting:read"]), "COMPTABLE");
+        assert.equal(extractAccountingRole(["ROLE_RESPONSABLE_COMPTABLE#ORGANIZATION:o1"]), "RESPONSABLE_COMPTABLE");
+        assert.equal(extractAccountingRole(["COMPTABLE", "accounting:read"]), "COMPTABLE");
         assert.equal(extractAccountingRole(["AIDE_COMPTABLE", "COMPTABLE"]), "COMPTABLE");
         assert.equal(extractAccountingRole(["AIDE_COMPTABLE"]), "AIDE_COMPTABLE");
         assert.equal(extractAccountingRole(["accounting:read"]), null);
         assert.equal(extractAccountingRole([]), null);
+    });
+
+    it("le propriétaire n'a accès qu'avec un rôle comptable, et seuls les trois codes comptent", () => {
+        assert.equal(extractAccountingRole(["OWNER"]), null);
+        assert.equal(extractAccountingRole(["ROLE_ORGANIZATION_ADMIN#TENANT"]), null);
+        assert.equal(extractAccountingRole(["ADMIN"]), null);
+        assert.equal(extractAccountingRole(["OWNER", "COMPTABLE"]), "COMPTABLE");
+        assert.equal(extractAccountingRole(["ACCOUNTANT"]), null);
+        assert.equal(extractAccountingRole(["ACCOUNTING_RESPONSABLE"]), null);
     });
 
     it("envoie chaque rôle sur sa page", () => {
