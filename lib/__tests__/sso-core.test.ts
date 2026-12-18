@@ -8,6 +8,7 @@ import {
     checkCallback,
     buildAccountingSpaces,
     grantAuthorities,
+    explainNoAccess,
     groupAccountingOrganizations,
     isValidPkceValue,
     pkceChallenge,
@@ -120,6 +121,39 @@ describe("organisations et espaces ACCOUNTING", () => {
         ], isAccounting);
         assert.equal(result.organizations.length, 0);
         assert.deepEqual(result.withoutAccountingRole, ["Ndam Distribution"]);
+    });
+
+    it("un rôle de tenant seul n'ouvre rien, et on le dit", () => {
+        const result = groupAccountingOrganizations([
+            { tenantId: "t1", organizationId: null, scopeType: "TENANT", roleCode: "OWNER", accessGranted: true },
+        ], isAccounting);
+        assert.equal(result.organizations.length, 0);
+        assert.deepEqual(result.tenantRoleCodes, ["OWNER"]);
+        assert.deepEqual(explainNoAccess(result), { kind: "tenant-only", roleCodes: ["OWNER"] });
+    });
+
+    it("organisation refusée par le Kernel : on donne sa raison", () => {
+        const result = groupAccountingOrganizations([
+            { ...ORG, scopeType: "ORGANIZATION", roleCode: "OWNER", accessGranted: false,
+                accessDeniedReason: "Cette organisation n'a pas souscrit au service demandé." },
+            { tenantId: "t1", scopeType: "TENANT", roleCode: "OWNER", accessGranted: true },
+        ], isAccounting);
+        assert.deepEqual(explainNoAccess(result), { kind: "no-access", organizations: [
+            { name: "Ndam Distribution", reason: "Cette organisation n'a pas souscrit au service demandé." },
+        ] });
+    });
+
+    it("une organisation accessible n'est pas listée comme refusée", () => {
+        const result = groupAccountingOrganizations([
+            { ...ORG, scopeType: "ORGANIZATION", roleCode: "COMPTABLE" },
+            { ...ORG, scopeType: "ORGANIZATION", roleCode: "OWNER", accessGranted: false },
+        ], isAccounting);
+        assert.deepEqual(result.deniedOrganizations, []);
+        assert.equal(result.organizations.length, 1);
+    });
+
+    it("sans aucun rôle : aucune organisation", () => {
+        assert.deepEqual(explainNoAccess(groupAccountingOrganizations([], isAccounting)), { kind: "no-organization" });
     });
 
     it("Paul, rôle d'organisation seulement : le récapitulatif, aucune agence", () => {

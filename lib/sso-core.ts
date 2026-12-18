@@ -182,6 +182,15 @@ export type AccountingOrganizations = {
     organizations: AccountingOrganization[];
     /** Organisations abonnées où il est membre, mais sans aucun rôle comptable. */
     withoutAccountingRole: string[];
+    /** Organisations où le Kernel refuse l'accès à ACCOUNTING, avec la raison qu'il donne. */
+    deniedOrganizations: DeniedOrganization[];
+    /** Rôles portés au niveau du tenant (ou sans organisation) : ils n'ouvrent aucun espace. */
+    tenantRoleCodes: string[];
+};
+
+export type DeniedOrganization = {
+    name: string;
+    reason: string | null;
 };
 
 function addRoles(grant: RoleGrant, ws: KernelWorkspace): void {
@@ -207,10 +216,27 @@ export function groupAccountingOrganizations(
     isAccountingGrant: (grant: RoleGrant) => boolean,
 ): AccountingOrganizations {
     const byOrg = new Map<string, AccountingOrganization>();
+    const denied = new Map<string, DeniedOrganization>();
+    const tenantRoleCodes: string[] = [];
     for (const ws of workspaces ?? []) {
-        if (!ws || ws.accessGranted !== true || !ws.organizationId || !ws.tenantId) continue;
+        if (!ws) continue;
         const scope = (ws.scopeType ?? 'ORGANIZATION').trim().toUpperCase();
-        if (scope !== 'ORGANIZATION' && scope !== 'AGENCY') continue;
+        if ((scope !== 'ORGANIZATION' && scope !== 'AGENCY') || !ws.organizationId) {
+            // Rôle de tenant (ou de plateforme) : il ne désigne ni organisation ni agence.
+            const code = ws.roleCode?.trim();
+            if (code && !tenantRoleCodes.includes(code)) tenantRoleCodes.push(code);
+            continue;
+        }
+        if (ws.accessGranted !== true) {
+            if (!denied.has(ws.organizationId)) {
+                denied.set(ws.organizationId, {
+                    name: (ws.organizationName || ws.organizationCode || 'Organisation').trim(),
+                    reason: ws.accessDeniedReason?.trim() || null,
+                });
+            }
+            continue;
+        }
+        if (!ws.tenantId) continue;
         if (scope === 'AGENCY' && !ws.agencyId) continue;
 
         let org = byOrg.get(ws.organizationId);
@@ -259,7 +285,30 @@ export function groupAccountingOrganizations(
     }
     organizations.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
     withoutAccountingRole.sort((a, b) => a.localeCompare(b, 'fr'));
-    return { organizations, withoutAccountingRole };
+    // Une organisation accessible par un autre rôle n'est pas « refusée ».
+    for (const id of byOrg.keys()) denied.delete(id);
+    const deniedOrganizations = [...denied.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+    return { organizations, withoutAccountingRole, deniedOrganizations, tenantRoleCodes };
+}
+
+/** Pourquoi aucun espace n'est proposé, du plus précis au plus général. */
+export type NoAccessReason =
+    | { kind: 'no-role'; organizationNames: string[] }
+    | { kind: 'no-access'; organizations: DeniedOrganization[] }
+    | { kind: 'tenant-only'; roleCodes: string[] }
+    | { kind: 'no-organization' };
+
+export function explainNoAccess(result: AccountingOrganizations): NoAccessReason {
+    if (result.withoutAccountingRole.length > 0) {
+        return { kind: 'no-role', organizationNames: result.withoutAccountingRole };
+    }
+    if (result.deniedOrganizations.length > 0) {
+        return { kind: 'no-access', organizations: result.deniedOrganizations };
+    }
+    if (result.tenantRoleCodes.length > 0) {
+        return { kind: 'tenant-only', roleCodes: result.tenantRoleCodes };
+    }
+    return { kind: 'no-organization' };
 }
 
 /** Entrée de `GET /api/organizations/{organizationId}/agencies` (champs utiles). */

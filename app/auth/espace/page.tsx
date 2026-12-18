@@ -18,9 +18,11 @@ import {
 import { logoutFromKernel, startSso } from '@/lib/sso';
 import {
     buildAccountingSpaces,
+    explainNoAccess,
     grantAuthorities,
     type AccountingOrganization,
     type AccountingSpace,
+    type DeniedOrganization,
 } from '@/lib/sso-core';
 import { getRoleLabel } from '@/src/lib/auth/roles';
 
@@ -32,7 +34,9 @@ type Step =
     | { kind: 'spaces'; organization: AccountingOrganization; spaces: AccountingSpace[] }
     | { kind: 'error'; message: string; retry?: () => void }
     | { kind: 'no-organization' }
-    | { kind: 'no-role'; organizationNames: string[] };
+    | { kind: 'no-role'; organizationNames: string[] }
+    | { kind: 'no-access'; organizations: DeniedOrganization[] }
+    | { kind: 'tenant-only'; roleCodes: string[] };
 
 function spaceRole(space: AccountingSpace) {
     return extractAccountingRole(grantAuthorities(space.grant));
@@ -107,9 +111,7 @@ export default function WorkspaceSelectionPage() {
             const orgs = result.organizations;
             setOrganizations(orgs);
             if (orgs.length === 0) {
-                setStep(result.withoutAccountingRole.length > 0
-                    ? { kind: 'no-role', organizationNames: result.withoutAccountingRole }
-                    : { kind: 'no-organization' });
+                setStep(explainNoAccess(result));
             } else if (orgs.length === 1) {
                 await chooseOrganization(orgs[0]);
             } else {
@@ -166,9 +168,44 @@ export default function WorkspaceSelectionPage() {
         return (
             <AuthShell title="Aucune organisation disponible">
                 <p className="text-sm text-gray-600">
-                    Aucune de vos organisations n&apos;est abonnée à KSM Accounting, ou vous n&apos;y avez pas encore accès.
-                    Demandez à l&apos;administrateur de votre organisation de souscrire au service Comptabilité
-                    et de vous attribuer un rôle comptable.
+                    Votre compte Yowyob n&apos;est rattaché à aucune organisation. Demandez à l&apos;administrateur
+                    de votre organisation de vous y ajouter, puis de vous attribuer un rôle comptable.
+                </p>
+                {leaveButtons}
+            </AuthShell>
+        );
+    }
+
+    if (step.kind === 'tenant-only') {
+        return (
+            <AuthShell title="Pas de rôle comptable">
+                <p className="text-sm text-gray-600">
+                    Vous n&apos;avez qu&apos;un rôle au niveau du tenant ({step.roleCodes.join(', ')}). Ce rôle ne donne pas accès à
+                    la comptabilité : il faut un rôle comptable (Responsable comptable, Comptable ou Aide-comptable)
+                    sur une organisation ou sur une agence. Demandez à l&apos;administrateur de votre organisation de vous
+                    en attribuer un.
+                </p>
+                {leaveButtons}
+            </AuthShell>
+        );
+    }
+
+    if (step.kind === 'no-access') {
+        return (
+            <AuthShell title="Accès à la comptabilité refusé">
+                <p className="text-sm text-gray-600">
+                    Le service Yowyob indique que ces organisations n&apos;ont pas accès à KSM Accounting :
+                </p>
+                <ul className="mt-2 space-y-1 text-sm text-gray-700">
+                    {step.organizations.map((o) => (
+                        <li key={o.name}>
+                            <span className="font-medium">« {o.name} »</span>
+                            {o.reason ? <span className="text-gray-500"> : {o.reason}</span> : null}
+                        </li>
+                    ))}
+                </ul>
+                <p className="mt-2 text-sm text-gray-600">
+                    Vérifiez que l&apos;organisation est bien abonnée au service Comptabilité, puis reconnectez-vous.
                 </p>
                 {leaveButtons}
             </AuthShell>
