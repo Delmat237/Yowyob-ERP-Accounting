@@ -4,12 +4,15 @@ import { useEffect, useState } from "react";
 import { formatCurrency } from "@/lib/utils";
 import { Tooltip as RechartsTooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid, Legend, ReferenceLine } from "recharts";
 import { ChartContainer } from "@/components/ui/chart-container";
-import { AlertTriangle, Calculator, Activity, AlertCircle } from "lucide-react";
+import { AlertTriangle, Calculator, Activity } from "lucide-react";
 import { useCoutsAnalytiquesApi } from "@/hooks/use-couts-analytiques-api";
 import { computeImputationRow } from "@/lib/analytique/couts-calculs";
 import type { LigneImputationRationnelle } from "@/lib/analytique/couts-calculs";
 import { saveImputationRows } from "@/lib/analytique/methodes-couts-store";
 import { CustomPageLoader } from "@/components/ui/custom-page-loader";
+import { DataNotice } from "@/components/analytique/data-notice";
+
+const nombre = (saisie: string) => (saisie === "" ? undefined : Math.max(0, Number(saisie)));
 
 export default function ImputationRationnellePage() {
     const {
@@ -19,8 +22,6 @@ export default function ImputationRationnellePage() {
         imputationRows,
         loading,
         error,
-        usingApiEcritures,
-        usingMockFallback,
     } = useCoutsAnalytiquesApi();
 
     const [data, setData] = useState<LigneImputationRationnelle[]>([]);
@@ -31,21 +32,22 @@ export default function ImputationRationnellePage() {
 
     const persist = (rows: LigneImputationRationnelle[]) => {
         setData(rows);
-        saveImputationRows(rows);
+        saveImputationRows(periodeId, rows);
     };
 
-    const updateRow = (centreId: string, field: "actNormale" | "actReelle", value: number) => {
+    const updateRow = (centreId: string, field: "actNormale" | "actReelle" | "chFixes", value: number | undefined) => {
         persist(data.map((r) => (r.centreId === centreId ? { ...r, [field]: value } : r)));
     };
 
     const processedData = data.map(computeImputationRow);
-    const totalDiff = processedData.reduce((s, r) => s + r.diff, 0);
+    const lignesCalculees = processedData.filter((r) => r.diff !== undefined);
+    const totalDiff = lignesCalculees.reduce((s, r) => s + (r.diff ?? 0), 0);
+    const nonCalculees = processedData.length - lignesCalculees.length;
 
-    const chartData = processedData.map((r) => ({
+    const chartData = lignesCalculees.map((r) => ({
         name: r.centre,
         "Charges fixes imputées": r.cfImputees,
         "Charges fixes réelles": r.chFixes,
-        "Activité": r.coeff * 100,
     }));
 
     if (loading && data.length === 0) {
@@ -54,17 +56,11 @@ export default function ImputationRationnellePage() {
 
     return (
         <div className="space-y-6 animate-fade-in-up">
-            {(error || usingMockFallback) && (
-                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>
-                        {error ?? "Mode démonstration."}
-                        {usingApiEcritures
-                            ? " Charges fixes calculées depuis les écritures validées."
-                            : " Saisissez les charges fixes manuellement ou validez des écritures."}
-                    </span>
-                </div>
-            )}
+            <DataNotice message={error} />
+            <DataNotice>
+                Les activités et charges fixes saisies ici sont gardées sur cet appareil. Les charges fixes proposées sont
+                le total des écritures analytiques validées du centre : corrigez-les pour ne garder que la part fixe.
+            </DataNotice>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
@@ -105,16 +101,24 @@ export default function ImputationRationnellePage() {
                                 </tr>
                             </thead>
                             <tbody>
+                                {processedData.length === 0 && (
+                                    <tr>
+                                        <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
+                                            Créez d&apos;abord vos centres d&apos;analyse.
+                                        </td>
+                                    </tr>
+                                )}
                                 {processedData.map((row) => (
                                     <tr key={row.centreId} className="border-b border-border/50 hover:bg-secondary/20">
                                         <td className="px-4 py-3 font-medium">{row.centre}</td>
                                         <td className="px-4 py-3 text-right">
                                             <input
                                                 type="number"
-                                                min="1"
+                                                min="0"
+                                                aria-label={`Activité normale, ${row.centre}`}
                                                 className="w-20 text-right border border-border rounded-lg px-2 py-1 text-sm"
-                                                value={row.actNormale}
-                                                onChange={(e) => updateRow(row.centreId, "actNormale", Number(e.target.value) || 1)}
+                                                value={row.actNormale ?? ""}
+                                                onChange={(e) => updateRow(row.centreId, "actNormale", nombre(e.target.value))}
                                             />
                                             <span className="text-xs text-muted-foreground ml-1">{row.unite}</span>
                                         </td>
@@ -122,19 +126,31 @@ export default function ImputationRationnellePage() {
                                             <input
                                                 type="number"
                                                 min="0"
+                                                aria-label={`Activité réelle, ${row.centre}`}
                                                 className="w-20 text-right border border-cyan-200 rounded-lg px-2 py-1 text-sm font-medium text-cyan-700"
-                                                value={row.actReelle}
-                                                onChange={(e) => updateRow(row.centreId, "actReelle", Number(e.target.value) || 0)}
+                                                value={row.actReelle ?? ""}
+                                                onChange={(e) => updateRow(row.centreId, "actReelle", nombre(e.target.value))}
                                             />
                                             <span className="text-xs text-muted-foreground ml-1">{row.unite}</span>
                                         </td>
                                         <td className="px-4 py-3 text-center">
-                                            <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${row.coeff < 1 ? "bg-amber-100 text-amber-700" : row.coeff > 1 ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-700"}`}>
+                                            {row.coeff === undefined ? (
+                                                <span className="text-xs text-muted-foreground">à compléter</span>
+                                            ) : <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${row.coeff < 1 ? "bg-amber-100 text-amber-700" : row.coeff > 1 ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-700"}`}>
                                                 {(row.coeff * 100).toFixed(0)}%
-                                            </span>
+                                            </span>}
                                         </td>
-                                        <td className="px-4 py-3 text-right font-mono">{formatCurrency(row.chFixes)}</td>
-                                        <td className="px-4 py-3 text-right font-mono text-indigo-700 font-medium">{formatCurrency(row.cfImputees)}</td>
+                                        <td className="px-4 py-3 text-right">
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                aria-label={`Charges fixes, ${row.centre}`}
+                                                className="w-28 text-right border border-border rounded-lg px-2 py-1 text-sm font-mono"
+                                                value={row.chFixes || ""}
+                                                onChange={(e) => updateRow(row.centreId, "chFixes", nombre(e.target.value) ?? 0)}
+                                            />
+                                        </td>
+                                        <td className="px-4 py-3 text-right font-mono text-indigo-700 font-medium">{row.cfImputees === undefined ? "—" : formatCurrency(row.cfImputees)}</td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -143,7 +159,14 @@ export default function ImputationRationnellePage() {
                     <div className="bg-muted/30 p-4 border-t border-border flex justify-between items-center">
                         <div className="flex items-center gap-2 text-sm">
                             <Activity className="h-4 w-4 text-indigo-600" />
-                            <span className="font-medium">Écart global (sous-activité / suractivité)</span>
+                            <span className="font-medium">
+                                Écart global (sous-activité / suractivité)
+                                {nonCalculees > 0 && (
+                                    <span className="block text-xs font-normal text-muted-foreground">
+                                        {nonCalculees} centre(s) sans activité, non comptés
+                                    </span>
+                                )}
+                            </span>
                         </div>
                         <span className={`font-bold font-mono ${totalDiff > 0 ? "text-amber-700" : totalDiff < 0 ? "text-emerald-700" : "text-slate-700"}`}>
                             {formatCurrency(totalDiff)}

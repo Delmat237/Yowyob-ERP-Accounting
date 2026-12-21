@@ -1,7 +1,7 @@
 "use client";
 
 import { formatCurrency } from "@/lib/utils";
-import { MethodeStock } from "@/lib/analytique/mock-data";
+import { MethodeStock } from "@/lib/analytique/types";
 
 interface StockMovement {
     date: string;

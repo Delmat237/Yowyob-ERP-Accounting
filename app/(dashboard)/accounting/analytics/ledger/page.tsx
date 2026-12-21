@@ -19,7 +19,7 @@ export default function AnalyticalLedgerPage() {
                             Grand Livre Analytique
                         </h1>
                         <p className="text-sm text-slate-500 mt-0.5">
-                            Consultez et filtrez les écritures comptables par axe et compte analytique.
+                            Les écritures analytiques validées, par centre d&apos;analyse et par compte analytique.
                         </p>
                     </div>
                 </div>

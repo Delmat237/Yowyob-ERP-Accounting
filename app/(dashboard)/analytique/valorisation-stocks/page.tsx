@@ -3,7 +3,7 @@
 import {
   RegleValorisationStock,
   MethodeValorisation,
-} from "@/lib/analytique/mock-data";
+} from "@/lib/analytique/types";
 import {
   ValorisationStockForm,
   METHODE_VALORISATION_CONFIG,
@@ -13,6 +13,7 @@ import { useReglesValorisationStockApi } from "@/hooks/use-regles-valorisation-s
 import { formatDateDisplay } from "@/lib/utils";
 import { Plus, Pencil, AlertTriangle, Clock, CheckCircle2 } from "lucide-react";
 import { CustomPageLoader } from "@/components/ui/custom-page-loader";
+import { DataNotice } from "@/components/analytique/data-notice";
 
 const METHODES: MethodeValorisation[] = ["CUMP_PERIODE", "CUMP_ENTREE", "FIFO", "LIFO"];
 
@@ -24,7 +25,7 @@ const METHODE_COLORS: Record<MethodeValorisation, string> = {
 };
 
 export default function ValorisationStocksPage() {
-  const { regles, loading, saveRegle, error, usingMockFallback } = useReglesValorisationStockApi();
+  const { regles, loading, saveRegle, error } = useReglesValorisationStockApi();
   const { openForm, closeForm } = useAnalytiqueCompose();
 
   function openValorisationForm(initial?: Partial<RegleValorisationStock>) {
@@ -34,7 +35,7 @@ export default function ValorisationStocksPage() {
         initial={initial}
         onCancel={closeForm}
         onSubmit={(data) => {
-          void saveRegle(data).then(closeForm);
+          saveRegle(data).then(closeForm).catch(() => undefined);
         }}
       />,
     );
@@ -44,12 +45,7 @@ export default function ValorisationStocksPage() {
 
   return (
     <div className="space-y-6 animate-fade-in-up">
-      {usingMockFallback && error && (
-        <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <AlertTriangle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-          <p>{error}</p>
-        </div>
-      )}
+      <DataNotice message={error} />
 
       <div className="flex items-center justify-between">
         <div>

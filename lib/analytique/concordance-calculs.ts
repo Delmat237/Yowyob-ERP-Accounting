@@ -5,9 +5,9 @@ import type {
   LigneConcordance,
   PeriodeAnalytique,
   PeriodeCG,
-} from '@/lib/analytique/mock-data';
+} from '@/lib/analytique/types';
 import { resolvePeriodeCG } from '@/lib/analytique/periodes-alignees';
-import { calcProduitsFromMock } from '@/lib/analytique/analytique-aggregations';
+import { computeResultatProduits } from '@/lib/analytique/couts-calculs';
 
 export interface ConcordanceResult {
   periodeCG: PeriodeCG | null;
@@ -19,8 +19,10 @@ export interface ConcordanceResult {
   totalAnalytiqueEcritures: number;
   sommeDiff: number;
   resultCA: number;
-  resultatAnalytiqueProduits: number;
-  ecartVerif: number;
+  /** Somme des résultats par produit (CA − coût de revient). `undefined` si un CA n'est pas saisi. */
+  resultatAnalytiqueProduits?: number;
+  /** `undefined` tant que le résultat par produit est inconnu : rien à comparer. */
+  ecartVerif?: number;
   concordanceOk: boolean;
 }
 
@@ -67,6 +69,16 @@ export function sommeLignesConcordance(lignes: LigneConcordance[]): number {
   return lignes.reduce((s, l) => (l.signe === '+' ? s + l.montant : s - l.montant), 0);
 }
 
+/** Le résultat reconstitué depuis la CG doit égaler la somme des résultats par produit. */
+export function verifierConcordance(
+  resultCA: number,
+  resultatProduits: number | undefined,
+): Pick<ConcordanceResult, 'ecartVerif' | 'concordanceOk'> {
+  if (resultatProduits === undefined) return { ecartVerif: undefined, concordanceOk: false };
+  const ecartVerif = resultCA - resultatProduits;
+  return { ecartVerif, concordanceOk: Math.abs(ecartVerif) < 1 };
+}
+
 export function computeConcordance(params: {
   periode: PeriodeAnalytique | undefined;
   periodesCG: PeriodeCG[];
@@ -96,20 +108,9 @@ export function computeConcordance(params: {
     .filter((e) => e.statut === 'VALIDEE' && e.exerciceAnalytiqueId === params.periodeId)
     .reduce((s, e) => s + e.montant, 0);
 
-  const produitsPeriode = params.produits.filter((p) => p.periodeId === params.periodeId);
-  const produitsCalc = calcProduitsFromMock(produitsPeriode, params.periodeId);
-  const resultatAnalytiqueProduits = produitsCalc.reduce(
-    (s, p) => s + (p.CA - p.CV - p.CFspec),
-    0,
-  );
-
+  const resultatAnalytiqueProduits = computeResultatProduits(params.produits, params.periodeId);
   const sommeDiff = sommeLignesConcordance(params.lignes);
   const resultCA = resultCG + sommeDiff;
-
-  const referenceAnalytique =
-    totalAnalytiqueEcritures > 0 ? totalAnalytiqueEcritures : resultatAnalytiqueProduits;
-  const ecartVerif = resultCA - referenceAnalytique;
-  const concordanceOk = Math.abs(ecartVerif) < 1000;
 
   return {
     periodeCG,
@@ -122,7 +123,6 @@ export function computeConcordance(params: {
     sommeDiff,
     resultCA,
     resultatAnalytiqueProduits,
-    ecartVerif,
-    concordanceOk,
+    ...verifierConcordance(resultCA, resultatAnalytiqueProduits),
   };
 }

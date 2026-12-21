@@ -40,6 +40,17 @@ export const CA_CACHE_KEYS = {
     JOURNAUX: "ca.journaux",
     CONFIG: "ca.config",
     BUDGETS: "ca.budgets",
+    UNITES_OEUVRE: "ca.unites_oeuvre",
+    CLES_REPARTITION: "ca.cles_repartition",
+    CHARGES_VENTILEES: "ca.charges_ventilees",
+    REGLES_INCORPORATION: "ca.regles_incorporation",
+    REGLES_VALORISATION: "ca.regles_valorisation_stock",
+    METHODES_CALCUL: "ca.methodes_calcul_cout",
+    PRIX_CESSIONS: "ca.prix_cessions",
+    COUTS_PRODUITS: "ca.couts_produits",
+    FICHES_STANDARD: "ca.fiches_cout_standard",
+    ECRITURES: "ca.ecritures",
+    PERIODES: "ca.periodes",
 } as const;
 
 /** Clés de cache lecture offline — onglet Analyse (rapports CG par période). */

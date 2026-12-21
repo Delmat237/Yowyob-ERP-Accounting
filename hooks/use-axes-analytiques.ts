@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { unwrapApiData } from "@/lib/analytique/analytique-api";
+import type { AxeAnalytique, TypeAxe } from "@/lib/analytique/types";
+import { CA_CACHE_KEYS } from "@/lib/offline/cache-keys";
+import { useServerList } from "@/hooks/use-server-list";
 import { AccountingAnalyticsService } from "@/src/lib2/services/AccountingAnalyticsService";
 import type { AxeAnalytiqueDto } from "@/src/lib2/models/AxeAnalytiqueDto";
-import type { AxeAnalytique, TypeAxe } from "@/lib/analytique/mock-data";
 
 function mapDtoToAxe(dto: AxeAnalytiqueDto): AxeAnalytique {
   return {
@@ -15,49 +17,20 @@ function mapDtoToAxe(dto: AxeAnalytiqueDto): AxeAnalytique {
   };
 }
 
-/**
- * Charge les axes analytiques (API existante) avec repli sur les données mock.
- */
+/** Axes analytiques actifs de l'organisation. La liste est vide tant qu'aucun axe n'est créé. */
 export function useAxesAnalytiques() {
-  const [axes, setAxes] = useState<AxeAnalytique[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [usingMockFallback, setUsingMockFallback] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    setUsingMockFallback(false);
-    try {
-      const response = await AccountingAnalyticsService.getAllAxes();
-      if (response?.success === false) {
-        throw new Error(response.message || "Impossible de charger les axes analytiques.");
-      }
-      const list = (response?.data ?? [])
+  const { items, loading, error, usingCache, reload } = useServerList<AxeAnalytique>({
+    cacheKey: `${CA_CACHE_KEYS.AXES}.actifs`,
+    fetchList: async () =>
+      unwrapApiData(
+        await AccountingAnalyticsService.getAllAxes(),
+        "Impossible de charger les axes analytiques.",
+      )
         .map(mapDtoToAxe)
-        .filter((a) => a.id && a.actif)
-        .sort((a, b) => a.libelle.localeCompare(b.libelle, "fr"));
-      if (list.length === 0) {
-        throw new Error("Aucun axe analytique disponible.");
-      }
-      setAxes(list);
-    } catch (err: unknown) {
-      const { mockAxes } = await import("@/lib/analytique/mock-data");
-      setAxes(mockAxes.filter((a) => a.actif));
-      setUsingMockFallback(true);
-      setError(
-        err instanceof Error
-          ? `${err.message} — affichage des données de démonstration.`
-          : "API indisponible — affichage des données de démonstration.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+        .filter((a) => a.id && a.actif),
+    sort: (a, b) => a.libelle.localeCompare(b.libelle, "fr"),
+    labels: { loadFailure: "Impossible de charger les axes analytiques." },
+  });
 
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  return { axes, loading, error, usingMockFallback, reload: load };
+  return { axes: items, loading, error, usingCache, reload };
 }

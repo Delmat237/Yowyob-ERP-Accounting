@@ -1,12 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import { unwrapApiData } from '@/lib/analytique/analytique-api';
-import {
-  isConcordancePeriodeApiReady,
-  mergeConcordanceApiWithLocal,
-} from '@/lib/analytique/concordance-api-merge';
+import { apiErrorMessage } from '@/lib/analytique/api-error';
+import { mergeConcordanceApiWithLocal } from '@/lib/analytique/concordance-api-merge';
 import {
   buildLignesAutoFromCharges,
   computeConcordance,
@@ -16,187 +14,96 @@ import {
   mapLigneConcordanceDtoToUi,
   mapLignesConcordanceUiToDto,
 } from '@/lib/analytique/analytique-mappers';
-import {
-  listLignesConcordance,
-  saveLignesConcordance,
-} from '@/lib/analytique/methodes-couts-store';
-import type { LigneConcordance } from '@/lib/analytique/mock-data';
-import { listChargesVentilees } from '@/lib/analytique/charges-ventilees-store';
-import { mockChargesVentilees } from '@/lib/analytique/mock-data';
-import { usePeriodesAnalytiquesAlignees } from '@/hooks/use-periodes-analytiques-alignees';
-import { useEcrituresAnalytiquesApi } from '@/hooks/use-ecritures-analytiques-api';
+import type { LigneConcordance } from '@/lib/analytique/types';
 import { useChargesVentilees } from '@/hooks/use-charges-ventilees';
-import { useCoutsAnalytiquesApi } from '@/hooks/use-couts-analytiques-api';
+import { useConcordancePeriode } from '@/hooks/use-concordance-periode';
+import { useCoutsProduitsApi } from '@/hooks/use-couts-produits-api';
+import { useEcrituresAnalytiquesApi } from '@/hooks/use-ecritures-analytiques-api';
+import { usePeriodeSelectionnee } from '@/hooks/use-periode-selectionnee';
+import { usePeriodesAnalytiquesAlignees } from '@/hooks/use-periodes-analytiques-alignees';
 import { AccountingConcordanceService } from '@/src/lib2/services/AccountingConcordanceService';
-import type { ConcordanceCalculDto } from '@/src/lib2/models/ConcordanceCalculDto';
 
 export function useConcordanceApi() {
+  const { periodes, periodesCG, loading: periodesLoading, error: periodesError } =
+    usePeriodesAnalytiquesAlignees();
+  const { ecritures, loading: ecrituresLoading, error: ecrituresError } =
+    useEcrituresAnalytiquesApi();
+  const { charges, loading: chargesLoading, error: chargesError } = useChargesVentilees();
+  const { periodeId, setPeriodeId, selectedPeriode } = usePeriodeSelectionnee(periodes);
+  const { produits, error: produitsError } = useCoutsProduitsApi(periodeId || undefined);
   const {
-    periodes,
-    periodesCG,
-    loading: periodesLoading,
-    error: periodesError,
-    usingMockFallback: periodesMock,
-  } = usePeriodesAnalytiquesAlignees();
-  const {
-    ecritures,
-    loading: ecrituresLoading,
-    error: ecrituresError,
-    usingMockFallback: ecrituresMock,
-  } = useEcrituresAnalytiquesApi();
-  const { charges, loading: chargesLoading, usingMockFallback: chargesMock } = useChargesVentilees();
-  const { produits, periodeId: coutsPeriodeId, setPeriodeId: setCoutsPeriodeId } = useCoutsAnalytiquesApi();
-
-  const [periodeId, setPeriodeIdState] = useState('');
-  const [lignesManuelles, setLignesManuelles] = useState<LigneConcordance[]>(() =>
-    listLignesConcordance(),
-  );
-  const [apiCalcul, setApiCalcul] = useState<ConcordanceCalculDto | null>(null);
-  const [usingConcordanceApi, setUsingConcordanceApi] = useState(false);
-  const [concordanceError, setConcordanceError] = useState<string | null>(null);
-
-  const setPeriodeId = useCallback(
-    (id: string) => {
-      setPeriodeIdState(id);
-      setCoutsPeriodeId(id);
-    },
-    [setCoutsPeriodeId],
-  );
-
-  useEffect(() => {
-    if (periodes.length === 0 || periodeId) return;
-    const enCours = periodes.find((p) => p.statut === 'EN_COURS');
-    const ouvert = periodes.find((p) => p.statut === 'OUVERT');
-    const initial = enCours?.id ?? ouvert?.id ?? periodes[0]?.id ?? '';
-    setPeriodeIdState(initial);
-    if (initial && !coutsPeriodeId) setCoutsPeriodeId(initial);
-  }, [periodes, periodeId, coutsPeriodeId, setCoutsPeriodeId]);
-
-  const loadConcordanceApi = useCallback(async (pid: string) => {
-    if (!isConcordancePeriodeApiReady(pid)) {
-      setUsingConcordanceApi(false);
-      setApiCalcul(null);
-      setLignesManuelles(listLignesConcordance());
-      return;
-    }
-
-    try {
-      const response = await AccountingConcordanceService.getPeriode(pid);
-      const data = unwrapApiData(response, 'Impossible de charger la concordance.');
-      const manuelles = (data.lignesManuelles ?? data.calcul?.lignesManuelles ?? []).map(
-        mapLigneConcordanceDtoToUi,
-      );
-      setLignesManuelles(manuelles);
-      setApiCalcul(data.calcul ?? null);
-      setUsingConcordanceApi(true);
-      setConcordanceError(null);
-    } catch (err: unknown) {
-      setUsingConcordanceApi(false);
-      setApiCalcul(null);
-      setLignesManuelles(listLignesConcordance());
-      setConcordanceError(
-        err instanceof Error ? err.message : 'API concordance indisponible.',
-      );
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!periodeId) return;
-    void loadConcordanceApi(periodeId);
-  }, [periodeId, loadConcordanceApi]);
-
-  const chargesEffectives =
-    charges.length > 0
-      ? charges
-      : typeof window !== 'undefined'
-        ? listChargesVentilees()
-        : mockChargesVentilees;
-
-  const selectedPeriode = periodes.find((p) => p.id === periodeId);
-
-  const lignesAuto = useMemo(() => {
-    if (usingConcordanceApi && apiCalcul?.lignesAuto) {
-      return apiCalcul.lignesAuto.map(mapLigneConcordanceDtoToUi);
-    }
-    return buildLignesAutoFromCharges(chargesEffectives, periodeId);
-  }, [usingConcordanceApi, apiCalcul, chargesEffectives, periodeId]);
+    calcul,
+    setCalcul,
+    lignesManuelles,
+    setLignesManuelles,
+    error: concordanceError,
+    reload,
+  } = useConcordancePeriode(periodeId);
 
   const lignes = useMemo(() => {
-    if (usingConcordanceApi && apiCalcul?.lignes) {
-      return apiCalcul.lignes.map(mapLigneConcordanceDtoToUi);
-    }
-    return mergeLignesConcordance(lignesManuelles, lignesAuto);
-  }, [usingConcordanceApi, apiCalcul, lignesManuelles, lignesAuto]);
-
-  const concordanceLocal = useMemo(
-    () =>
-      computeConcordance({
-        periode: selectedPeriode,
-        periodesCG,
-        charges: chargesEffectives,
-        ecritures,
-        produits,
-        lignes,
-        periodeId,
-      }),
-    [selectedPeriode, periodesCG, chargesEffectives, ecritures, produits, lignes, periodeId],
-  );
+    if (calcul?.lignes) return calcul.lignes.map(mapLigneConcordanceDtoToUi);
+    return mergeLignesConcordance(lignesManuelles, buildLignesAutoFromCharges(charges, periodeId));
+  }, [calcul, lignesManuelles, charges, periodeId]);
 
   const concordance = useMemo(
-    () => mergeConcordanceApiWithLocal(concordanceLocal, apiCalcul, lignes),
-    [concordanceLocal, apiCalcul, lignes],
+    () =>
+      mergeConcordanceApiWithLocal(
+        computeConcordance({
+          periode: selectedPeriode,
+          periodesCG,
+          charges,
+          ecritures,
+          produits,
+          lignes,
+          periodeId,
+        }),
+        calcul,
+      ),
+    [selectedPeriode, periodesCG, charges, ecritures, produits, lignes, periodeId, calcul],
   );
 
   const saveLignes = useCallback(
     async (next: LigneConcordance[]) => {
-      if (usingConcordanceApi && isConcordancePeriodeApiReady(periodeId)) {
-        try {
-          const saved = unwrapApiData(
-            await AccountingConcordanceService.replaceLignes(
-              periodeId,
-              mapLignesConcordanceUiToDto(next),
-            ),
-            'Impossible d\'enregistrer les lignes de concordance.',
-          ).map(mapLigneConcordanceDtoToUi);
-          setLignesManuelles(saved);
-          const calculResponse = await AccountingConcordanceService.getCalcul(periodeId);
-          setApiCalcul(unwrapApiData(calculResponse, 'Impossible de recalculer la concordance.'));
-          toast.success('Lignes de concordance enregistrées');
-          return;
-        } catch {
-          toast.error('Impossible d\'enregistrer les lignes de concordance');
-          throw new Error('save concordance failed');
-        }
+      try {
+        const saved = unwrapApiData(
+          await AccountingConcordanceService.replaceLignes(
+            periodeId,
+            mapLignesConcordanceUiToDto(next),
+          ),
+          "Impossible d'enregistrer les lignes de concordance.",
+        );
+        setLignesManuelles(saved.map(mapLigneConcordanceDtoToUi));
+        setCalcul(
+          unwrapApiData(
+            await AccountingConcordanceService.getCalcul(periodeId),
+            'Impossible de recalculer la concordance.',
+          ),
+        );
+        toast.success('Lignes de concordance enregistrées');
+      } catch (err: unknown) {
+        toast.error(apiErrorMessage(err, "Impossible d'enregistrer les lignes de concordance."));
+        throw err;
       }
-
-      setLignesManuelles(next);
-      saveLignesConcordance(next);
     },
-    [usingConcordanceApi, periodeId],
+    [periodeId, setCalcul, setLignesManuelles],
   );
-
-  const usingApiEcritures =
-    !ecrituresMock &&
-    ecritures.some((e) => e.statut === 'VALIDEE' && e.exerciceAnalytiqueId === periodeId);
-
-  const loading = periodesLoading || ecrituresLoading || chargesLoading;
-  const error = periodesError ?? ecrituresError ?? concordanceError;
 
   return {
     periodes,
     periodeId,
     setPeriodeId,
     selectedPeriode,
+    ecritures,
+    charges,
+    produits,
     lignes,
     lignesManuelles,
     saveLignes,
     concordance,
-    loading,
-    error,
-    usingApiEcritures,
-    usingConcordanceApi,
-    usingMockFallback: periodesMock || ecrituresMock || chargesMock || !usingConcordanceApi,
-    hasLignesAuto: lignesAuto.length > 0,
-    reloadConcordance: () => loadConcordanceApi(periodeId),
+    /** Faux tant que le serveur n'a pas donné les totaux de la comptabilité générale. */
+    totauxCGDisponibles: calcul !== null,
+    loading: periodesLoading || ecrituresLoading || chargesLoading,
+    error: periodesError ?? ecrituresError ?? chargesError ?? produitsError ?? concordanceError,
+    reloadConcordance: reload,
   };
 }

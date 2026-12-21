@@ -5,7 +5,7 @@ import {
   CompteAnalytique,
   TypeSectionHomogene,
   TYPE_SECTION_LABELS,
-} from "@/lib/analytique/mock-data";
+} from "@/lib/analytique/types";
 import {
   CLASSES_ANALYTIQUES,
   CLASSE_ANALYTIQUE_DESCRIPTIONS,
@@ -58,6 +58,7 @@ export function CompteAnalytiqueForm({ initial, onCancel, onSubmit }: CompteAnal
       classe: newClasse,
       numero: "",
       compteCGMiroir: undefined,
+      compteCGMiroirId: undefined,
       typeSection: undefined,
     }));
   }
@@ -71,6 +72,7 @@ export function CompteAnalytiqueForm({ initial, onCancel, onSubmit }: CompteAnal
       classe: detected ?? f.classe,
       typeSection: (detected ?? f.classe) === "92" ? f.typeSection : undefined,
       compteCGMiroir: detected === "90" ? f.compteCGMiroir : undefined,
+      compteCGMiroirId: detected === "90" ? f.compteCGMiroirId : undefined,
     }));
   }
 
@@ -79,6 +81,7 @@ export function CompteAnalytiqueForm({ initial, onCancel, onSubmit }: CompteAnal
       setForm((f) => ({
         ...f,
         compteCGMiroir: "",
+        compteCGMiroirId: undefined,
         numero: "",
       }));
       return;
@@ -86,6 +89,7 @@ export function CompteAnalytiqueForm({ initial, onCancel, onSubmit }: CompteAnal
     setForm((f) => ({
       ...f,
       compteCGMiroir: noCompte,
+      compteCGMiroirId: comptesCG.find((c) => c.noCompte === noCompte)?.id,
       numero: buildNumeroFromCGMiroir(noCompte),
       classe: "90",
       typeSection: undefined,

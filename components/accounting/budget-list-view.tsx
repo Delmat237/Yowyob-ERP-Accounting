@@ -40,6 +40,9 @@ export interface BudgetItem {
         compteId: string;
         compteLibelle: string;
         montant: number;
+        /** Réalisé calculé par le serveur à partir des écritures. */
+        montantRealise?: number;
+        noCompte?: string;
         description: string;
     }[];
     responsable?: string;
@@ -57,6 +60,17 @@ export interface Budget {
     dateDebut: string;
     dateFin: string;
     statut: 'ACTIF' | 'CLOTURE' | 'BROUILLON';
+    seuilAlerte: number;
+    /** Vide pour un budget global, qui n'est pas découpé par compte. */
+    lignes: BudgetLine[];
+}
+
+export interface BudgetLine {
+    id: string;
+    compteComptable: string;
+    description: string;
+    montantAlloue: number;
+    montantRealise: number;
 }
 
 // ─── Props ────────────────────────────────────────────────────────────────────

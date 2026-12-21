@@ -1,17 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { CentreAnalyse } from "@/lib/analytique/mock-data";
-import { Plus, Search, ArrowRight, AlertCircle } from "lucide-react";
+import { CentreAnalyse } from "@/lib/analytique/types";
+import { Plus, Search, ArrowRight } from "lucide-react";
 import { CentresAnalyseList } from "@/components/analytique/centres-analyse-list";
 import { CentreAnalytiqueForm } from "@/components/analytique/centre-form-modal";
 import { useAnalytiqueCompose } from "@/hooks/use-analytique-compose";
 import { useCentresAnalyseApi } from "@/hooks/use-centres-analyse-api";
 import { ConfirmDialog } from "@/components/analytique/confirm-dialog";
 import { CustomPageLoader } from "@/components/ui/custom-page-loader";
+import { DataNotice } from "@/components/analytique/data-notice";
+import { reportFailure } from "@/lib/analytique/report-failure";
 
 export default function CentresAnalysePage() {
-    const { centres, loading, error, usingMockFallback, saveCentre, deleteCentre } = useCentresAnalyseApi();
+    const { centres, loading, error, saveCentre, deleteCentre } = useCentresAnalyseApi();
     const [search, setSearch] = useState("");
     const [deleteId, setDeleteId] = useState<string | null>(null);
     const [filter, setFilter] = useState<"all" | "principal" | "auxiliaire">("all");
@@ -30,7 +32,7 @@ export default function CentresAnalysePage() {
     const auxiliaires = centres.filter((c) => c.nature === "CENTRE_AUXILIAIRE");
 
     const handleSave = (data: Partial<CentreAnalyse>) => {
-        void saveCentre(data);
+        saveCentre(data).then(closeForm).catch(reportFailure("Impossible d'enregistrer le centre."));
     };
 
     const openCentreForm = (initial?: Partial<CentreAnalyse>) => {
@@ -39,10 +41,7 @@ export default function CentresAnalysePage() {
             <CentreAnalytiqueForm
                 initial={initial}
                 onCancel={closeForm}
-                onSubmit={(data) => {
-                    handleSave(data);
-                    closeForm();
-                }}
+                onSubmit={handleSave}
             />,
         );
     };
@@ -53,18 +52,13 @@ export default function CentresAnalysePage() {
 
     return (
         <div className="space-y-6 animate-fade-in-up">
-            {error && (
-                <div className={`rounded-xl p-4 flex gap-3 text-sm border ${usingMockFallback ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-rose-50 border-rose-200 text-rose-800"}`}>
-                    <AlertCircle className="h-5 w-5 flex-shrink-0" />
-                    <p>{error}</p>
-                </div>
-            )}
+            <DataNotice message={error} />
             {deleteId && (
                 <ConfirmDialog
                     title="Confirmer la suppression"
                     onClose={() => setDeleteId(null)}
                     onConfirm={() => {
-                        void deleteCentre(deleteId);
+                        deleteCentre(deleteId).catch(reportFailure("Impossible de supprimer le centre."));
                         setDeleteId(null);
                     }}
                 >

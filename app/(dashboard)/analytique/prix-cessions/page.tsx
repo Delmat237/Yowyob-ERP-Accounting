@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { PrixCessionInterne } from "@/lib/analytique/mock-data";
+import { PrixCessionInterne } from "@/lib/analytique/types";
 import {
   PrixCessionForm,
   METHODE_CESSION_CONFIG,
@@ -11,16 +11,16 @@ import { useCentresAnalyseApi } from "@/hooks/use-centres-analyse-api";
 import { useUnitesOeuvreApi } from "@/hooks/use-unites-oeuvre-api";
 import { usePrixCessionsApi } from "@/hooks/use-prix-cessions-api";
 import { formatCurrency, formatDateDisplay } from "@/lib/utils";
-import { Plus, Pencil, Trash2, Clock, AlertCircle } from "lucide-react";
+import { Plus, Pencil, Trash2, Clock } from "lucide-react";
 import { ConfirmDialog } from "@/components/analytique/confirm-dialog";
 import { CustomPageLoader } from "@/components/ui/custom-page-loader";
+import { DataNotice } from "@/components/analytique/data-notice";
 
 export default function PrixCessionsPage() {
   const {
     cessions,
     loading: cessionsLoading,
     error: cessionsError,
-    usingMockFallback: cessionsMock,
     saveCession,
     removeCession,
   } = usePrixCessionsApi();
@@ -32,23 +32,15 @@ export default function PrixCessionsPage() {
     centres,
     loading: centresLoading,
     error: centresError,
-    usingMockFallback: centresMock,
   } = useCentresAnalyseApi();
   const {
     unites,
     loading: unitesLoading,
     error: unitesError,
-    usingMockFallback: unitesMock,
   } = useUnitesOeuvreApi();
 
   const loading = centresLoading || unitesLoading || cessionsLoading;
   const error = centresError ?? unitesError ?? cessionsError;
-  const usingMockFallback = centresMock || unitesMock || cessionsMock;
-
-  async function handleSave(data: PrixCessionInterne) {
-    await saveCession(data);
-    closeForm();
-  }
 
   function openPrixCessionForm(initial?: Partial<PrixCessionInterne>) {
     openForm(
@@ -59,7 +51,7 @@ export default function PrixCessionsPage() {
         unites={unites}
         onCancel={closeForm}
         onSubmit={(data) => {
-          void handleSave(data);
+          saveCession(data).then(closeForm).catch(() => undefined);
         }}
       />,
     );
@@ -78,7 +70,7 @@ export default function PrixCessionsPage() {
           cancelLabel="Fermer"
           showConfirm={!cessions.find((c) => c.id === deleteId)?.hasImputations}
           onConfirm={() => {
-            void removeCession(deleteId).then(() => setDeleteId(null));
+            removeCession(deleteId).then(() => setDeleteId(null)).catch(() => undefined);
           }}
         >
           {cessions.find((c) => c.id === deleteId)?.hasImputations ? (
@@ -91,17 +83,7 @@ export default function PrixCessionsPage() {
         </ConfirmDialog>
       )}
 
-      {(error || usingMockFallback) && (
-        <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>
-            {error ??
-              (cessionsMock
-                ? "Les tarifs sont persistés localement en attendant l'API backend."
-                : "Certaines données proviennent du mode démonstration.")}
-          </span>
-        </div>
-      )}
+      <DataNotice message={error} />
 
       <div className="flex items-center justify-between">
         <div>

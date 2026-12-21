@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import {
+import type {
+  CentreAnalyse,
   MethodeCalculCoût,
   MethodeCalculCout,
-  mockPlansAnalytiques,
-  mockCentres,
-} from "@/lib/analytique/mock-data";
+  PlanAnalytique,
+} from "@/lib/analytique/types";
 import { ComposeFormShell } from "@/components/analytique/compose-form-shell";
 import { AlertTriangle, Lock } from "lucide-react";
 
@@ -49,13 +49,15 @@ export const METHODE_COUT_CONFIG: Record<
 
 interface MethodeCoutFormProps {
   initial?: Partial<MethodeCalculCoût>;
+  plans: PlanAnalytique[];
+  centres: CentreAnalyse[];
   onCancel: () => void;
   onSubmit: (data: MethodeCalculCoût) => void;
 }
 
-export function MethodeCoutForm({ initial, onCancel, onSubmit }: MethodeCoutFormProps) {
+export function MethodeCoutForm({ initial, plans, centres, onCancel, onSubmit }: MethodeCoutFormProps) {
   const [form, setForm] = useState<Partial<MethodeCalculCoût>>(() => ({
-    planAnalytiqueId: mockPlansAnalytiques[0]?.id ?? "",
+    planAnalytiqueId: plans.find((p) => p.statut === "ACTIF")?.id ?? "",
     dateApplication: new Date().toISOString().slice(0, 10),
     statut: "ACTIF",
     activitesNormales: [],
@@ -72,7 +74,7 @@ export function MethodeCoutForm({ initial, onCancel, onSubmit }: MethodeCoutForm
   function updateActivite(centreId: string, val: number) {
     setForm((f) => {
       const list = f.activitesNormales ?? [];
-      const centre = mockCentres.find((c) => c.id === centreId);
+      const centre = centres.find((c) => c.id === centreId);
       const exists = list.find((a) => a.centreId === centreId);
       if (exists) {
         return {
@@ -130,7 +132,8 @@ export function MethodeCoutForm({ initial, onCancel, onSubmit }: MethodeCoutForm
             value={form.planAnalytiqueId ?? ""}
             onChange={(e) => setForm({ ...form, planAnalytiqueId: e.target.value })}
           >
-            {mockPlansAnalytiques.map((p) => (
+            <option value="">— Choisir l&apos;exercice —</option>
+            {plans.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.code} — {p.libelle}
               </option>
@@ -150,7 +153,7 @@ export function MethodeCoutForm({ initial, onCancel, onSubmit }: MethodeCoutForm
 
       <div>
         <label className="text-sm font-medium text-slate-700">
-          Méthode de calcul OHADA/Melyon *
+          Méthode de calcul *
         </label>
         <select
           className="mt-1 w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-blue-500/20 outline-none"
@@ -194,7 +197,12 @@ export function MethodeCoutForm({ initial, onCancel, onSubmit }: MethodeCoutForm
             </p>
           </div>
           <div className="space-y-3 max-h-48 overflow-y-auto pr-2">
-            {mockCentres
+            {!centres.some((c) => c.actif) && (
+              <p className="text-xs text-emerald-800">
+                Aucun centre d&apos;analyse actif : créez-en d&apos;abord dans « Centres d&apos;analyse ».
+              </p>
+            )}
+            {centres
               .filter((c) => c.actif)
               .map((c) => (
                 <div

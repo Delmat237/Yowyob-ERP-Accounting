@@ -1,23 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Lock } from "lucide-react";
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import {
-    NATURES_CHARGE,
-    generateNumeroPiece,
-    getJournalAnalytiqueById,
-    listJournauxAnalytiquesActifs,
+    prochainNumeroPiece,
     journalAfficheCentreSource,
     journalCentreSourceObligatoire,
     type EcritureAnalytique,
 } from "@/lib/analytique/ecriture-analytique";
-import {
-    mockAxes,
-    mockCentres,
-    mockComptesAnalytiques,
-    mockExercicesCG,
-} from "@/lib/analytique/mock-data";
-import { countPiecesForYear } from "@/lib/analytique/ecritures-analytiques-store";
+import { useCentresAnalyseApi } from "@/hooks/use-centres-analyse-api";
+import { useComptesAnalytiquesApi } from "@/hooks/use-comptes-analytiques-api";
+import { useJournauxAnalytiquesApi } from "@/hooks/use-journaux-analytiques-api";
+import { usePeriodesAnalytiquesAlignees } from "@/hooks/use-periodes-analytiques-alignees";
 import { controlerBudgetEcriture } from "@/lib/analytique/controle-budgetaire";
 import { buildLignesImputation, formatMontantSigne } from "@/lib/analytique/ecriture-lignes";
 import { ComposeFormShell } from "@/components/analytique/compose-form-shell";
@@ -29,17 +24,23 @@ export type EcritureAnalytiqueFormData = Omit<
 >;
 
 interface EcritureAnalytiqueFormProps {
-    initial?: Partial<EcritureAnalytiqueFormData>;
+    /** Numéros déjà utilisés, pour proposer le suivant. */
+    numerosExistants: string[];
     onCancel: () => void;
     onSubmit: (data: EcritureAnalytiqueFormData) => void;
 }
 
-function centreLabel(centreId: string): string {
-    const centre = mockCentres.find((c) => c.id === centreId);
-    if (!centre) return centreId;
-    const compte = mockComptesAnalytiques.find((c) => c.id === centre.compteAnalytiqueId);
-    const numero = compte?.numero ?? centre.code;
-    return `${numero} - ${centre.libelle}`;
+/** Seuls les choix faits par l'utilisateur sont gardés ; le reste vient des listes du serveur. */
+interface Saisie {
+    journalId?: string;
+    dateEffet: string;
+    numeroPiece?: string;
+    libelleOperation: string;
+    centreSourceId?: string;
+    centreDestinationId: string;
+    natureChargeId: string;
+    montant: number;
+    quantiteUO?: number;
 }
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
@@ -53,108 +54,149 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 const fieldClass =
     "mt-1 w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-blue-500/20 outline-none";
 
-export function EcritureAnalytiqueForm({ initial, onCancel, onSubmit }: EcritureAnalytiqueFormProps) {
-    const year = new Date().getFullYear();
-    const journauxActifs = listJournauxAnalytiquesActifs();
-    const defaultJournal =
-        journauxActifs.find((j) => j.exigenceCentreSource === "DESACTIVEE") ?? journauxActifs[0];
+export function EcritureAnalytiqueForm({ numerosExistants, onCancel, onSubmit }: EcritureAnalytiqueFormProps) {
+    const { journaux, loading: loadingJournaux } = useJournauxAnalytiquesApi();
+    const { centres, loading: loadingCentres } = useCentresAnalyseApi();
+    const { comptes, loading: loadingComptes } = useComptesAnalytiquesApi();
+    const { periodes, exercices, loading: loadingPeriodes } = usePeriodesAnalytiquesAlignees();
 
-    const defaultPiece = useMemo(
-        () => generateNumeroPiece(year, countPiecesForYear(year) + 1),
-        [year],
-    );
-
-    const [form, setForm] = useState<EcritureAnalytiqueFormData>({
-        journalId: defaultJournal?.id ?? "",
+    const [form, setForm] = useState<Saisie>({
         dateEffet: new Date().toISOString().slice(0, 10),
-        numeroPiece: defaultPiece,
         libelleOperation: "",
-        centreDestinationId: mockCentres[0]?.id ?? "",
-        axeId: mockCentres[0]?.axeId ?? mockAxes[0]?.id ?? "",
-        exerciceAnalytiqueId: mockExercicesCG.find((e) => !e.cloture)?.id ?? mockExercicesCG[0]?.id ?? "",
-        natureChargeId: NATURES_CHARGE[0].id,
+        centreDestinationId: "",
+        natureChargeId: "",
         montant: 0,
-        quantiteUO: undefined,
-        centreSourceId: undefined,
-        ...initial,
     });
 
-    const journal = getJournalAnalytiqueById(form.journalId);
+    const journauxActifs = journaux.filter((j) => j.actif);
+    const centresActifs = centres.filter((c) => c.actif);
+    const natures = comptes
+        .filter((c) => c.actif)
+        .sort((a, b) => a.numero.localeCompare(b.numero, "fr", { numeric: true }));
+
+    const journal =
+        journauxActifs.find((j) => j.id === form.journalId) ??
+        journauxActifs.find((j) => j.exigenceCentreSource === "DESACTIVEE") ??
+        journauxActifs[0];
     const showCentreSource = journal ? journalAfficheCentreSource(journal) : false;
     const centreSourceRequired = journal ? journalCentreSourceObligatoire(journal) : false;
+    const centreSourceId = showCentreSource ? form.centreSourceId : undefined;
 
-    useEffect(() => {
-        const centre = mockCentres.find((c) => c.id === form.centreDestinationId);
-        if (centre && centre.axeId !== form.axeId) {
-            setForm((f) => ({ ...f, axeId: centre.axeId }));
-        }
-    }, [form.centreDestinationId, form.axeId]);
+    // La période découle de la date : impossible d'imputer mars avec une date d'avril.
+    const periode = periodes.find((p) => p.dateDebut <= form.dateEffet && form.dateEffet <= p.dateFin);
+    const periodeOuverte = !!periode && periode.statut !== "CLOTURE";
+    const exercice = exercices.find((e) => e.id === periode?.exerciceId);
 
-    const axeLibelle = mockAxes.find((a) => a.id === form.axeId)?.libelle ?? "—";
+    const annee = Number(form.dateEffet.slice(0, 4)) || new Date().getFullYear();
+    const numeroPiece = form.numeroPiece ?? prochainNumeroPiece(numerosExistants, annee);
 
-    const lignesPreview = useMemo(
-        () =>
-            form.montant > 0
-                ? buildLignesImputation({
-                      ...form,
-                      libelleOperation: form.libelleOperation || "Opération",
-                  })
-                : [],
-        [form],
-    );
+    const centreDestination = centresActifs.find((c) => c.id === form.centreDestinationId);
+    const nature = natures.find((n) => n.id === form.natureChargeId);
+    const uniteOeuvreCentre = centreDestination?.uniteOeuvre;
 
-    const centreDestination = mockCentres.find((c) => c.id === form.centreDestinationId);
-    const exercice = mockExercicesCG.find((e) => e.id === form.exerciceAnalytiqueId);
-    const natureCharge = NATURES_CHARGE.find((n) => n.id === form.natureChargeId);
-    const uniteOeuvreCentre = centreDestination?.uniteOeuvre ?? "selon le centre";
-    const compteDestination = centreDestination?.compteAnalytiqueId
-        ? mockComptesAnalytiques.find((c) => c.id === centreDestination.compteAnalytiqueId)
-        : undefined;
-    const centreBudgetLibelle = centreDestination
-        ? compteDestination
-            ? `${centreDestination.libelle} (${compteDestination.libelle})`
-            : centreDestination.libelle
-        : undefined;
+    const centreLabel = (id: string) => {
+        const centre = centres.find((c) => c.id === id);
+        return centre ? `${centre.code} - ${centre.libelle}` : "centre à choisir";
+    };
+
+    const data: EcritureAnalytiqueFormData = {
+        journalId: journal?.id ?? "",
+        dateEffet: form.dateEffet,
+        numeroPiece,
+        libelleOperation: form.libelleOperation,
+        centreSourceId,
+        centreDestinationId: form.centreDestinationId,
+        axeId: form.centreDestinationId,
+        exerciceAnalytiqueId: periode?.id ?? "",
+        natureChargeId: form.natureChargeId,
+        montant: form.montant,
+        quantiteUO: form.quantiteUO,
+    };
+
+    const lignesPreview =
+        form.montant > 0 && form.centreDestinationId
+            ? buildLignesImputation({ ...data, libelleOperation: data.libelleOperation || "Opération" })
+            : [];
 
     const controleBudget = useMemo(
         () =>
-            form.montant > 0
+            periode && form.centreDestinationId && form.natureChargeId
                 ? controlerBudgetEcriture({
                       centreDestinationId: form.centreDestinationId,
                       natureChargeId: form.natureChargeId,
-                      exerciceAnalytiqueId: form.exerciceAnalytiqueId,
+                      compteCG: nature?.compteCGMiroir,
+                      periodeId: periode.id,
+                      exerciceId: periode.exerciceId,
+                      periodeIdsExercice: periodes
+                          .filter((p) => p.exerciceId === periode.exerciceId)
+                          .map((p) => p.id),
                       montantAjoute: form.montant,
-                      centreDestinationLibelle: centreBudgetLibelle,
-                      exerciceLibelle: exercice?.libelle,
-                      natureChargeLibelle: natureCharge?.libelle,
+                      centreDestinationLibelle: centreDestination?.libelle,
+                      periodeLibelle: periode.libelle,
+                      natureChargeLibelle: nature?.libelle,
                   })
                 : null,
         [
+            periode,
+            periodes,
             form.centreDestinationId,
             form.natureChargeId,
-            form.exerciceAnalytiqueId,
             form.montant,
-            centreBudgetLibelle,
-            exercice?.libelle,
-            natureCharge?.libelle,
+            centreDestination?.libelle,
+            nature?.compteCGMiroir,
+            nature?.libelle,
         ],
     );
 
     const valid =
-        !!form.journalId &&
-        !!form.dateEffet &&
-        !!form.numeroPiece.trim() &&
+        !!journal &&
+        periodeOuverte &&
+        !!numeroPiece.trim() &&
         !!form.libelleOperation.trim() &&
         !!form.centreDestinationId &&
-        !!form.exerciceAnalytiqueId &&
         !!form.natureChargeId &&
         form.montant > 0 &&
-        (!centreSourceRequired || !!form.centreSourceId);
+        (!centreSourceRequired || !!centreSourceId) &&
+        centreSourceId !== form.centreDestinationId;
+
+    if (loadingJournaux || loadingCentres || loadingComptes || loadingPeriodes) {
+        return (
+            <div className="flex h-full items-center justify-center gap-2 bg-white p-12 text-sm text-slate-500">
+                <Loader2 className="h-4 w-4 animate-spin" /> Chargement des journaux, centres et comptes…
+            </div>
+        );
+    }
+
+    const manques = [
+        journauxActifs.length === 0 && { href: "/analytique/journaux", label: "un journal analytique" },
+        centresActifs.length === 0 && { href: "/analytique/centres", label: "un centre d'analyse" },
+        natures.length === 0 && { href: "/analytique/comptes-analytiques", label: "un compte analytique" },
+    ].filter((m): m is { href: string; label: string } => !!m);
+
+    if (manques.length > 0) {
+        return (
+            <div className="flex h-full flex-col items-center justify-center gap-4 bg-white p-12 text-center">
+                <AlertTriangle className="h-8 w-8 text-amber-500" />
+                <p className="text-sm font-semibold text-slate-800">
+                    Avant de saisir une écriture analytique, il vous faut :
+                </p>
+                <ul className="space-y-2 text-sm">
+                    {manques.map((m) => (
+                        <li key={m.href}>
+                            <Link href={m.href} onClick={onCancel} className="text-blue-700 underline">
+                                {m.label}
+                            </Link>
+                        </li>
+                    ))}
+                </ul>
+            </div>
+        );
+    }
 
     return (
         <ComposeFormShell
             onCancel={onCancel}
-            onSubmit={() => onSubmit(form)}
+            onSubmit={() => onSubmit(data)}
             submitLabel="Enregistrer en brouillon"
             disabled={!valid}
         >
@@ -173,15 +215,8 @@ export function EcritureAnalytiqueForm({ initial, onCancel, onSubmit }: Ecriture
                                 <label className="text-sm font-medium text-slate-700">Journal *</label>
                                 <select
                                     className={fieldClass}
-                                    value={form.journalId}
-                                    onChange={(e) => {
-                                        const next = getJournalAnalytiqueById(e.target.value);
-                                        const keepSource =
-                                            next && journalAfficheCentreSource(next)
-                                                ? form.centreSourceId
-                                                : undefined;
-                                        setForm({ ...form, journalId: e.target.value, centreSourceId: keepSource });
-                                    }}
+                                    value={journal?.id ?? ""}
+                                    onChange={(e) => setForm({ ...form, journalId: e.target.value })}
                                 >
                                     {journauxActifs.map((j) => (
                                         <option key={j.id} value={j.id}>
@@ -198,12 +233,24 @@ export function EcritureAnalytiqueForm({ initial, onCancel, onSubmit }: Ecriture
                                     value={form.dateEffet}
                                     onChange={(e) => setForm({ ...form, dateEffet: e.target.value })}
                                 />
+                                <p
+                                    className={cn(
+                                        "text-xs mt-1",
+                                        periodeOuverte ? "text-slate-500" : "text-rose-600 font-medium",
+                                    )}
+                                >
+                                    {!periode
+                                        ? "Aucune période comptable ne couvre cette date."
+                                        : periodeOuverte
+                                          ? `Période : ${periode.libelle}${exercice?.libelle ? ` (${exercice.libelle})` : ""}`
+                                          : `La période ${periode.libelle} est clôturée.`}
+                                </p>
                             </div>
                             <div>
                                 <label className="text-sm font-medium text-slate-700">N° Pièce *</label>
                                 <input
                                     className={fieldClass}
-                                    value={form.numeroPiece}
+                                    value={numeroPiece}
                                     onChange={(e) => setForm({ ...form, numeroPiece: e.target.value })}
                                 />
                             </div>
@@ -213,7 +260,7 @@ export function EcritureAnalytiqueForm({ initial, onCancel, onSubmit }: Ecriture
                                     className={fieldClass}
                                     value={form.libelleOperation}
                                     onChange={(e) => setForm({ ...form, libelleOperation: e.target.value })}
-                                    placeholder="Ex: Transfert quotes-générales électricité"
+                                    placeholder="Ex : Électricité de l'atelier, facture de mars"
                                 />
                             </div>
                         </div>
@@ -242,7 +289,7 @@ export function EcritureAnalytiqueForm({ initial, onCancel, onSubmit }: Ecriture
                                                 ? "Sélectionner le centre cédant…"
                                                 : "— Aucun —"}
                                         </option>
-                                        {mockCentres.map((c) => (
+                                        {centresActifs.map((c) => (
                                             <option key={c.id} value={c.id}>
                                                 {centreLabel(c.id)}
                                             </option>
@@ -262,37 +309,19 @@ export function EcritureAnalytiqueForm({ initial, onCancel, onSubmit }: Ecriture
                                     value={form.centreDestinationId}
                                     onChange={(e) => setForm({ ...form, centreDestinationId: e.target.value })}
                                 >
-                                    {mockCentres.map((c) => (
+                                    <option value="">Choisir le centre…</option>
+                                    {centresActifs.map((c) => (
                                         <option key={c.id} value={c.id}>
                                             {centreLabel(c.id)}
                                         </option>
                                     ))}
                                 </select>
                             </div>
-                            <div>
-                                <label className="text-sm font-medium text-slate-700 flex items-center gap-1">
-                                    Axe analytique <Lock className="h-3 w-3 text-muted-foreground" />
-                                </label>
-                                <input
-                                    className={cn(fieldClass, "bg-slate-100 text-slate-600 cursor-not-allowed")}
-                                    value={axeLibelle}
-                                    readOnly
-                                />
-                            </div>
-                            <div>
-                                <label className="text-sm font-medium text-slate-700">Exercice analytique *</label>
-                                <select
-                                    className={fieldClass}
-                                    value={form.exerciceAnalytiqueId}
-                                    onChange={(e) => setForm({ ...form, exerciceAnalytiqueId: e.target.value })}
-                                >
-                                    {mockExercicesCG.map((ex) => (
-                                        <option key={ex.id} value={ex.id}>
-                                            {ex.libelle}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
+                            {!!centreSourceId && centreSourceId === form.centreDestinationId && (
+                                <p className="md:col-span-2 text-xs font-medium text-rose-600">
+                                    Le centre source et le centre destination doivent être différents.
+                                </p>
+                            )}
                         </div>
                     </div>
 
@@ -306,9 +335,10 @@ export function EcritureAnalytiqueForm({ initial, onCancel, onSubmit }: Ecriture
                                     value={form.natureChargeId}
                                     onChange={(e) => setForm({ ...form, natureChargeId: e.target.value })}
                                 >
-                                    {NATURES_CHARGE.map((n) => (
+                                    <option value="">Choisir le compte analytique…</option>
+                                    {natures.map((n) => (
                                         <option key={n.id} value={n.id}>
-                                            {n.code} — {n.libelle}
+                                            {n.numero} — {n.libelle}
                                         </option>
                                     ))}
                                 </select>
@@ -340,12 +370,11 @@ export function EcritureAnalytiqueForm({ initial, onCancel, onSubmit }: Ecriture
                                             quantiteUO: e.target.value ? parseFloat(e.target.value) : undefined,
                                         })
                                     }
-                                    placeholder={`Ex: nombre de ${uniteOeuvreCentre.toLowerCase()}`}
                                 />
-                                <p className="text-[10px] text-muted-foreground mt-1">
-                                    Unité d&apos;œuvre du centre destination : <strong>{uniteOeuvreCentre}</strong>.
-                                    Mesure l&apos;activité associée à cette charge (ex. heures machine, unités produites).
-                                    Champ optionnel — le montant en XAF suffit pour l&apos;imputation.
+                                <p className="text-xs text-slate-500 mt-1">
+                                    {uniteOeuvreCentre
+                                        ? `Facultatif. Unité du centre : ${uniteOeuvreCentre}.`
+                                        : "Facultatif. Ce centre n'a pas encore d'unité d'œuvre."}
                                 </p>
                             </div>
                         </div>

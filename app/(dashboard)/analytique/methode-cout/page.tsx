@@ -1,22 +1,25 @@
 "use client";
 
-import {
-  mockPlansAnalytiques,
-  MethodeCalculCoût,
-  MethodeCalculCout,
-} from "@/lib/analytique/mock-data";
+import type { MethodeCalculCoût, MethodeCalculCout } from "@/lib/analytique/types";
 import {
   MethodeCoutForm,
   METHODE_COUT_CONFIG,
 } from "@/components/analytique/methode-cout-form";
 import { useAnalytiqueCompose } from "@/hooks/use-analytique-compose";
 import { useMethodesCalculCoutApi } from "@/hooks/use-methodes-calcul-cout-api";
+import { useCentresAnalyseApi } from "@/hooks/use-centres-analyse-api";
+import { usePeriodesAnalytiquesAlignees } from "@/hooks/use-periodes-analytiques-alignees";
+import { libellePlan, plansFromExercices } from "@/lib/analytique/plans-analytiques";
 import { formatDateDisplay } from "@/lib/utils";
 import { Plus, Pencil, AlertTriangle, CheckCircle2, Lock } from "lucide-react";
 import { CustomPageLoader } from "@/components/ui/custom-page-loader";
+import { DataNotice } from "@/components/analytique/data-notice";
 
 export default function MethodeCoutPage() {
-  const { methodes, loading, saveMethode, error, usingMockFallback } = useMethodesCalculCoutApi();
+  const { methodes, loading, saveMethode, error } = useMethodesCalculCoutApi();
+  const { exercices } = usePeriodesAnalytiquesAlignees();
+  const { centres } = useCentresAnalyseApi();
+  const plans = plansFromExercices(exercices);
   const { openForm, closeForm } = useAnalytiqueCompose();
 
   function openMethodeCoutForm(initial?: Partial<MethodeCalculCoût>) {
@@ -24,9 +27,11 @@ export default function MethodeCoutPage() {
       initial?.id ? "Modifier la configuration" : "Nouvelle méthode de calcul",
       <MethodeCoutForm
         initial={initial}
+        plans={plans}
+        centres={centres}
         onCancel={closeForm}
         onSubmit={(data) => {
-          void saveMethode(data).then(closeForm);
+          saveMethode(data).then(closeForm).catch(() => undefined);
         }}
       />,
     );
@@ -39,12 +44,7 @@ export default function MethodeCoutPage() {
 
   return (
     <div className="space-y-6 animate-fade-in-up">
-      {usingMockFallback && error && (
-        <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <AlertTriangle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-          <p>{error}</p>
-        </div>
-      )}
+      <DataNotice message={error} />
 
       <div className="flex items-center justify-between">
         <div>
@@ -110,7 +110,6 @@ export default function MethodeCoutPage() {
         <div className="space-y-3">
           {active.map((m) => {
             const cfg = METHODE_COUT_CONFIG[m.methode];
-            const plan = mockPlansAnalytiques.find((p) => p.id === m.planAnalytiqueId);
             return (
               <div key={m.id} className="bg-card rounded-2xl border border-border p-5 shadow-sm">
                 <div className="flex items-start justify-between gap-4">
@@ -122,7 +121,7 @@ export default function MethodeCoutPage() {
                         {cfg.label}
                       </span>
                       <span className="text-xs text-muted-foreground">
-                        Plan : {plan?.libelle ?? m.planAnalytiqueId}
+                        Plan : {libellePlan(plans, m.planAnalytiqueId)}
                       </span>
                       <span className="text-xs text-muted-foreground">
                         · Depuis le {formatDateDisplay(m.dateApplication)}

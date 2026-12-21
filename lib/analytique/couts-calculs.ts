@@ -1,49 +1,58 @@
 import type { EcritureAnalytique } from '@/lib/analytique/ecriture-analytique';
-import type { CentreAnalyse, CoutProduit } from '@/lib/analytique/mock-data';
+import type { ActiviteNormale, CentreAnalyse, CoutProduit } from '@/lib/analytique/types';
 import { aggregateMontantsParCentreEcritures } from '@/lib/analytique/analytique-aggregations';
 
+/** `undefined` = montant non renseigné. Rien n'est estimé à la place de l'utilisateur. */
 export interface ProduitDirectCosting {
   id: string;
   produit: string;
   produitCode: string;
-  CA: number;
-  CV: number;
-  CV_spec: number;
+  CA?: number;
+  CV?: number;
+  CFspec?: number;
+  coutRevient: number;
+}
+
+export interface TotauxDirectCosting {
+  CA?: number;
+  CV?: number;
+  CFspec?: number;
+  /** Marge sur coûts variables : CA − charges variables. */
+  MCV?: number;
+  /** Part des coûts de revient qui n'est ni variable ni propre à un produit. */
+  CFcommunes?: number;
+  /** CA − coût de revient. */
+  resultat?: number;
 }
 
 export interface LigneImputationRationnelle {
   centreId: string;
   centre: string;
   unite: string;
-  actNormale: number;
-  actReelle: number;
+  actNormale?: number;
+  actReelle?: number;
   chFixes: number;
 }
 
-export function enrichCoutsProduits(
-  produits: CoutProduit[],
-  ecritures: EcritureAnalytique[],
-  periodeId: string,
-): CoutProduit[] {
-  const chargesPeriode = ecritures
-    .filter((e) => e.statut === 'VALIDEE' && e.exerciceAnalytiqueId === periodeId)
-    .reduce((s, e) => s + e.montant, 0);
+export function moins(a?: number, ...others: (number | undefined)[]): number | undefined {
+  if (a === undefined) return undefined;
+  let result = a;
+  for (const value of others) {
+    if (value === undefined) return undefined;
+    result -= value;
+  }
+  return result;
+}
 
-  if (chargesPeriode <= 0) return produits;
-
-  const extraPerProduct = chargesPeriode / Math.max(produits.length, 1);
-
-  return produits.map((p) => {
-    if (p.periodeId !== periodeId && produits.some((x) => x.periodeId === periodeId)) {
-      return p;
-    }
-    const extra = Math.round(extraPerProduct * 0.25);
-    return {
-      ...p,
-      coutProduction: p.coutProduction + extra,
-      coutRevient: p.coutRevient + extra,
-    };
-  });
+/** Total d'une colonne, ou `undefined` s'il manque une valeur : un total partiel serait trompeur. */
+export function totalSiComplet(values: (number | undefined)[]): number | undefined {
+  if (values.length === 0) return undefined;
+  let total = 0;
+  for (const value of values) {
+    if (value === undefined) return undefined;
+    total += value;
+  }
+  return total;
 }
 
 export function buildProduitDirectCostingData(produits: CoutProduit[]): ProduitDirectCosting[] {
@@ -51,44 +60,70 @@ export function buildProduitDirectCostingData(produits: CoutProduit[]): ProduitD
     id: p.id,
     produit: p.produitLibelle,
     produitCode: p.produitCode,
-    CA: Math.round(p.coutRevient * 1.35),
-    CV: Math.round(p.coutProduction * 0.85),
-    CV_spec: Math.round(p.coutProduction * 0.12),
+    CA: p.chiffreAffaires,
+    CV: p.chargesVariables,
+    CFspec: p.chargesFixesSpecifiques,
+    coutRevient: p.coutRevient,
   }));
+}
+
+export function computeTotauxDirectCosting(rows: ProduitDirectCosting[]): TotauxDirectCosting {
+  const CA = totalSiComplet(rows.map((r) => r.CA));
+  const CV = totalSiComplet(rows.map((r) => r.CV));
+  const CFspec = totalSiComplet(rows.map((r) => r.CFspec));
+  const revient = totalSiComplet(rows.map((r) => r.coutRevient));
+  return {
+    CA,
+    CV,
+    CFspec,
+    MCV: moins(CA, CV),
+    CFcommunes: moins(revient, CV, CFspec),
+    resultat: moins(CA, revient),
+  };
+}
+
+/** Somme des résultats par produit de la période, si tous les chiffres d'affaires sont saisis. */
+export function computeResultatProduits(
+  produits: CoutProduit[],
+  periodeId: string,
+): number | undefined {
+  return totalSiComplet(
+    produits
+      .filter((p) => p.periodeId === periodeId)
+      .map((p) => moins(p.chiffreAffaires, p.coutRevient)),
+  );
 }
 
 export function buildImputationRationnelleRows(
   centres: CentreAnalyse[],
   ecritures: EcritureAnalytique[],
   periodeId: string,
-  saved?: LigneImputationRationnelle[],
+  activitesNormales: ActiviteNormale[],
+  saved: LigneImputationRationnelle[],
 ): LigneImputationRationnelle[] {
   const montantsCentre = aggregateMontantsParCentreEcritures(ecritures, periodeId);
 
   return centres
     .filter((c) => c.actif)
     .map((centre) => {
-      const savedRow = saved?.find((r) => r.centreId === centre.id);
-      const chFixes = Math.round(montantsCentre[centre.id] ?? savedRow?.chFixes ?? 0);
-      const actNormale = savedRow?.actNormale ?? 1000;
-      const actReelle =
-        savedRow?.actReelle ??
-        Math.max(1, Math.round(actNormale * (chFixes > 0 ? 0.85 : 1)));
-
+      const savedRow = saved.find((r) => r.centreId === centre.id);
+      const normale = activitesNormales.find((a) => a.centreId === centre.id);
       return {
         centreId: centre.id,
         centre: centre.libelle,
-        unite: centre.uniteOeuvre || 'UO',
-        actNormale,
-        actReelle,
-        chFixes: chFixes > 0 ? chFixes : savedRow?.chFixes ?? 400000,
+        unite: normale?.unite || centre.uniteOeuvre || 'UO',
+        actNormale: savedRow?.actNormale ?? (normale?.activiteNormale || undefined),
+        actReelle: savedRow?.actReelle,
+        chFixes: savedRow?.chFixes ?? Math.round(montantsCentre[centre.id] ?? 0),
       };
     });
 }
 
 export function computeImputationRow(row: LigneImputationRationnelle) {
-  const coeff = row.actNormale > 0 ? row.actReelle / row.actNormale : 1;
+  if (!row.actNormale || row.actReelle === undefined) {
+    return { ...row, coeff: undefined, cfImputees: undefined, diff: undefined };
+  }
+  const coeff = row.actReelle / row.actNormale;
   const cfImputees = row.chFixes * coeff;
-  const diff = row.chFixes - cfImputees;
-  return { ...row, coeff, cfImputees, diff };
+  return { ...row, coeff, cfImputees, diff: row.chFixes - cfImputees };
 }

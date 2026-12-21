@@ -3,14 +3,15 @@
 import { useState } from "react";
 import {
     ChargeVentilee, VentilationAxe,
-    type AxeAnalytique,
     type CentreAnalyse,
     type PeriodeCG,
-} from "@/lib/analytique/mock-data";
+    type RegleIncorporation,
+} from "@/lib/analytique/types";
 import { formatCurrency } from "@/lib/utils";
 import { useChargesVentilees } from "@/hooks/use-charges-ventilees";
 import { useCentresAnalyseApi } from "@/hooks/use-centres-analyse-api";
-import { useAxesAnalytiques } from "@/hooks/use-axes-analytiques";
+import { useComptesComptablesCG } from "@/hooks/use-comptes-comptables-cg";
+import { useIncorporationsApi } from "@/hooks/use-incorporations-api";
 import { usePeriodesAnalytiquesAlignees } from "@/hooks/use-periodes-analytiques-alignees";
 import {
     Plus, Pencil, Trash2, AlertCircle, CheckCircle2,
@@ -19,45 +20,42 @@ import {
 import { FloatingModal } from "@/components/ui/floating-modal";
 import { ConfirmDialog } from "@/components/analytique/confirm-dialog";
 import { CustomPageLoader } from "@/components/ui/custom-page-loader";
+import { DataNotice } from "@/components/analytique/data-notice";
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 const getCentreLabel = (id: string, centres: CentreAnalyse[]) =>
     centres.find((c) => c.id === id)?.libelle ?? "—";
-const getAxeLabel = (id: string, axes: AxeAnalytique[]) =>
-    axes.find((a) => a.id === id)?.libelle ?? "—";
 
-const COMPTES_CG = [
-    { code: "601", libelle: "Achats de matières premières" },
-    { code: "602", libelle: "Achats de matières consommables" },
-    { code: "606", libelle: "Achats non stockés / énergie" },
-    { code: "611", libelle: "Services extérieurs — Sous-traitance" },
-    { code: "613", libelle: "Locations" },
-    { code: "641", libelle: "Rémunérations du personnel" },
-    { code: "645", libelle: "Charges sociales" },
-    { code: "681", libelle: "Dotations aux amortissements" },
-    { code: "661", libelle: "Charges d'intérêts (NON INCORPORABLE)" },
-    { code: "671", libelle: "Charges exceptionnelles (NON INCORPORABLE)" },
-];
+/** Règle d'incorporation la plus précise pour ce compte (paramétrée dans « Incorporations »). */
+const regleDuCompte = (compte: string, regles: RegleIncorporation[]) =>
+    regles
+        .filter((r) => !!r.compteCGNo && compte.startsWith(r.compteCGNo))
+        .sort((x, y) => y.compteCGNo.length - x.compteCGNo.length)[0];
+
+const estNonIncorporable = (compte: string, regles: RegleIncorporation[]) =>
+    regleDuCompte(compte, regles)?.mode === "NON_INCORPORABLE";
 
 // ─── VentilationModal ─────────────────────────────────────────────────────────
 function VentilationModal({
     initial,
     centres,
-    axes,
+    regles,
     periodes,
     onClose,
     onSave,
 }: {
     initial?: Partial<ChargeVentilee>;
     centres: CentreAnalyse[];
-    axes: AxeAnalytique[];
+    regles: RegleIncorporation[];
     periodes: PeriodeCG[];
     onClose: () => void;
-    onSave: (d: ChargeVentilee) => void;
+    onSave: (d: ChargeVentilee) => Promise<unknown>;
 }) {
+    const { accounts: comptesCG, loading: loadingCG, error: errorCG } = useComptesComptablesCG({ classes: [6] });
+    const centresActifs = centres.filter((c) => c.actif);
     const defaultPeriode = periodes.find((p) => !p.cloturee) ?? periodes[0];
     const [form, setForm] = useState<Partial<ChargeVentilee>>({
-        compteCG: "601",
+        compteCG: "",
         libelle: "",
         montantTotal: 0,
         incorporable: true,
@@ -69,6 +67,9 @@ function VentilationModal({
 
     const totalPct = (form.ventilations ?? []).reduce((s, v) => s + v.pourcentage, 0);
     const isValid =
+        !!form.compteCG &&
+        !!form.periodeId &&
+        (form.ventilations ?? []).every((v) => !!v.centreId) &&
         (form.libelle?.trim() ?? "") !== "" &&
         (form.montantTotal ?? 0) > 0 &&
         (!form.incorporable || Math.abs(totalPct - 100) < 0.01);
@@ -78,17 +79,16 @@ function VentilationModal({
             ...f,
             ventilations: [
                 ...(f.ventilations ?? []),
-                { axeId: axes[0]?.id ?? "", centreId: centres[0]?.id ?? "", pourcentage: 0 },
+                { axeId: "", centreId: "", pourcentage: Math.max(0, 100 - totalPct) },
             ],
         }));
     };
 
-    const updateVentilation = (idx: number, field: keyof VentilationAxe, value: string | number) => {
-        setForm((f) => {
-            const vents = [...(f.ventilations ?? [])];
-            vents[idx] = { ...vents[idx], [field]: value };
-            return { ...f, ventilations: vents };
-        });
+    const updateVentilation = (idx: number, changes: Partial<VentilationAxe>) => {
+        setForm((f) => ({
+            ...f,
+            ventilations: (f.ventilations ?? []).map((v, i) => (i === idx ? { ...v, ...changes } : v)),
+        }));
     };
 
     const removeVentilation = (idx: number) => {
@@ -98,8 +98,8 @@ function VentilationModal({
         }));
     };
 
-    const selectedCompte = COMPTES_CG.find((c) => c.code === form.compteCG);
-    const isNonIncorporable = selectedCompte?.libelle.includes("NON INCORPORABLE");
+    const compteConnu = comptesCG.some((c) => c.noCompte === form.compteCG);
+    const isNonIncorporable = !!form.compteCG && estNonIncorporable(form.compteCG, regles);
 
     return (
         <FloatingModal
@@ -121,8 +121,7 @@ function VentilationModal({
                                 periodeId: form.periodeId!,
                                 periodeCGId: form.periodeCGId ?? form.periodeId!,
                                 ventilations: form.ventilations ?? [],
-                            });
-                            onClose();
+                            }).then(onClose).catch(() => undefined);
                         }}
                         className="px-4 py-2 text-sm rounded-xl bg-blue-600 text-white hover:bg-blue-700 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
                     >
@@ -142,17 +141,20 @@ function VentilationModal({
                                 <label className="text-sm font-medium">Compte comptabilité générale *</label>
                                 <select
                                     className="mt-1 w-full text-sm border border-border rounded-xl px-3 py-2 bg-input"
-                                    value={form.compteCG ?? "601"}
+                                    value={form.compteCG ?? ""}
+                                    disabled={loadingCG}
                                     onChange={(e) => {
-                                        const c = COMPTES_CG.find((x) => x.code === e.target.value);
-                                        const nonInc = c?.libelle.includes("NON INCORPORABLE") ?? false;
+                                        const nonInc = estNonIncorporable(e.target.value, regles);
                                         setForm({ ...form, compteCG: e.target.value, incorporable: !nonInc, ventilations: nonInc ? [] : form.ventilations });
                                     }}
                                 >
-                                    {COMPTES_CG.map((c) => (
-                                        <option key={c.code} value={c.code}>{c.code} — {c.libelle}</option>
+                                    <option value="">{loadingCG ? "Chargement…" : "Choisir le compte…"}</option>
+                                    {!!form.compteCG && !compteConnu && <option value={form.compteCG}>{form.compteCG}</option>}
+                                    {comptesCG.map((c) => (
+                                        <option key={c.id ?? c.noCompte} value={c.noCompte}>{c.noCompte} — {c.libelle}</option>
                                     ))}
                                 </select>
+                                {errorCG && <p className="mt-1 text-xs text-rose-600">{errorCG}</p>}
                             </div>
                             <div>
                                 <label className="text-sm font-medium">Période *</label>
@@ -173,7 +175,7 @@ function VentilationModal({
                             <Lock className="h-4 w-4 flex-shrink-0 mt-0.5" />
                             <div>
                                 <p className="font-bold">Charge non incorporable</p>
-                                <p className="text-xs mt-0.5">Ce compte (6x) est classé non incorporable. Il ne sera PAS ventilé en analytique et ne figurera que dans le tableau de concordance comptabilité générale / analytique.</p>
+                                <p className="text-xs mt-0.5">Une règle d&apos;incorporation classe ce compte comme non incorporable. Il ne sera pas ventilé et n&apos;apparaîtra que dans la concordance.</p>
                             </div>
                         </div>
                     )}
@@ -194,7 +196,7 @@ function VentilationModal({
                             <input
                                 type="number" min="0"
                                 className="mt-1 w-full text-sm border border-border rounded-xl px-3 py-2 bg-input"
-                                value={form.montantTotal ?? 0}
+                                value={form.montantTotal || ""}
                                 onChange={(e) => setForm({ ...form, montantTotal: parseFloat(e.target.value) || 0 })}
                             />
                         </div>
@@ -233,32 +235,25 @@ function VentilationModal({
 
                             {(form.ventilations ?? []).length === 0 && (
                                 <div className="text-center py-6 border border-dashed border-border rounded-xl text-muted-foreground text-sm">
-                                    Aucune ventilation. Ajoutez au moins une ligne (total doit = 100%).
+                                    {centresActifs.length === 0
+                                        ? "Créez d'abord un centre d'analyse : c'est à lui que la charge sera rattachée."
+                                        : "Aucune ventilation. Ajoutez des lignes jusqu'à atteindre 100 %."}
                                 </div>
                             )}
 
                             {(form.ventilations ?? []).map((v, idx) => {
                                 const montantVent = ((form.montantTotal ?? 0) * v.pourcentage) / 100;
                                 return (
-                                    <div key={idx} className="grid grid-cols-[1fr_1fr_80px_auto] gap-2 items-end bg-indigo-50/40 border border-indigo-100 rounded-xl p-3">
-                                        <div>
-                                            <label className="text-[10px] text-muted-foreground font-semibold uppercase mb-1 block">Axe analytique</label>
-                                            <select
-                                                className="w-full text-sm border border-border rounded-lg px-2 py-1.5 bg-input"
-                                                value={v.axeId}
-                                                onChange={(e) => updateVentilation(idx, "axeId", e.target.value)}
-                                            >
-                                                {axes.filter((a) => a.actif).map((a) => <option key={a.id} value={a.id}>{a.libelle}</option>)}
-                                            </select>
-                                        </div>
+                                    <div key={idx} className="grid grid-cols-[1fr_80px_auto] gap-2 items-end bg-indigo-50/40 border border-indigo-100 rounded-xl p-3">
                                         <div>
                                             <label className="text-[10px] text-muted-foreground font-semibold uppercase mb-1 block">Centre d&apos;analyse</label>
                                             <select
                                                 className="w-full text-sm border border-border rounded-lg px-2 py-1.5 bg-input"
                                                 value={v.centreId}
-                                                onChange={(e) => updateVentilation(idx, "centreId", e.target.value)}
+                                                onChange={(e) => updateVentilation(idx, { centreId: e.target.value, axeId: e.target.value })}
                                             >
-                                                {centres.filter((c) => c.actif).map((c) => <option key={c.id} value={c.id}>{c.libelle}</option>)}
+                                                <option value="">Choisir le centre…</option>
+                                                {centresActifs.map((c) => <option key={c.id} value={c.id}>{c.libelle}</option>)}
                                             </select>
                                         </div>
                                         <div>
@@ -267,7 +262,7 @@ function VentilationModal({
                                                 type="number" min="0" max="100"
                                                 className="w-full text-sm border border-border rounded-lg px-2 py-1.5 bg-input text-center"
                                                 value={v.pourcentage}
-                                                onChange={(e) => updateVentilation(idx, "pourcentage", parseFloat(e.target.value) || 0)}
+                                                onChange={(e) => updateVentilation(idx, { pourcentage: parseFloat(e.target.value) || 0 })}
                                             />
                                         </div>
                                         <div className="flex flex-col items-end gap-1">
@@ -295,16 +290,15 @@ function VentilationModal({
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 export default function VentilationPage() {
-    const { charges, loading, saveCharge, removeCharge, error: chargesError, usingMockFallback: chargesMock } = useChargesVentilees();
-    const { centres, error: centresError, usingMockFallback: centresMock } = useCentresAnalyseApi();
-    const { axes, error: axesError, usingMockFallback: axesMock } = useAxesAnalytiques();
+    const { charges, loading, saveCharge, removeCharge, error: chargesError } = useChargesVentilees();
+    const { centres, error: centresError } = useCentresAnalyseApi();
+    const { regles } = useIncorporationsApi();
     const { periodesCG, error: periodesError } = usePeriodesAnalytiquesAlignees();
     const [modal, setModal] = useState<{ open: boolean; initial?: Partial<ChargeVentilee> }>({ open: false });
     const [deleteId, setDeleteId] = useState<string | null>(null);
     const [filterInc, setFilterInc] = useState<"all" | "incorporable" | "non">("all");
 
-    const apiNotice = chargesError ?? centresError ?? axesError ?? periodesError;
-    const usingMockFallback = chargesMock || centresMock || axesMock;
+    const apiNotice = chargesError ?? centresError ?? periodesError;
 
     const filtered = charges.filter((c) => {
         if (filterInc === "incorporable") return c.incorporable;
@@ -317,45 +311,29 @@ export default function VentilationPage() {
     const totalVentile = charges.filter((c) => c.incorporable && c.ventilations.length > 0).reduce((s, c) => s + c.montantTotal, 0);
     const totalNonVentile = charges.filter((c) => c.incorporable && c.ventilations.length === 0).reduce((s, c) => s + c.montantTotal, 0);
 
-    const handleSave = async (data: ChargeVentilee) => {
-        await saveCharge(data);
-    };
-
     if (loading && charges.length === 0) {
         return <CustomPageLoader message="Chargement des ventilations..." />;
     }
 
     return (
         <div className="space-y-6 animate-fade-in-up">
-            {(apiNotice || usingMockFallback) && (
-                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>{apiNotice ?? "Certaines données proviennent du mode démonstration."}</span>
-                </div>
-            )}
-            <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm text-slate-700 flex items-center gap-2">
-                <Info className="h-4 w-4 shrink-0" />
-                {usingMockFallback
-                    ? "Les charges ventilées sont persistées localement en attendant l'endpoint backend."
-                    : "Les charges ventilées sont synchronisées avec le serveur."}
-            </div>
+            <DataNotice message={apiNotice} />
             {modal.open && (
                 <VentilationModal
                     initial={modal.initial}
                     centres={centres}
-                    axes={axes}
+                    regles={regles}
                     periodes={periodesCG}
                     onClose={() => setModal({ open: false })}
-                    onSave={handleSave}
+                    onSave={saveCharge}
                 />
             )}
             {deleteId && (
                 <ConfirmDialog
                     title="Supprimer cette ventilation ?"
                     onClose={() => setDeleteId(null)}
-                    onConfirm={async () => {
-                        await removeCharge(deleteId);
-                        setDeleteId(null);
+                    onConfirm={() => {
+                        removeCharge(deleteId).then(() => setDeleteId(null)).catch(() => undefined);
                     }}
                 >
                     <p className="text-sm text-muted-foreground">Cette action est irréversible.</p>
@@ -367,7 +345,7 @@ export default function VentilationPage() {
                 <div>
                     <h1 className="text-2xl font-bold">Ventilation Analytique</h1>
                     <p className="text-sm text-muted-foreground mt-0.5">
-                        Import sélectif des charges de la comptabilité générale et ventilation multi-axes — seules les charges incorporables transitent en comptabilité analytique
+                        Répartissez chaque charge de la comptabilité générale entre vos centres d&apos;analyse
                     </p>
                 </div>
                 <button
@@ -383,7 +361,7 @@ export default function VentilationPage() {
                 <Info className="h-5 w-5 text-indigo-600 flex-shrink-0 mt-0.5" />
                 <div className="text-sm text-indigo-800">
                     <p className="font-bold mb-1">Principe de séparation comptabilité générale / analytique</p>
-                    <p>Les charges proviennent de la <strong>Comptabilité Générale</strong> (comptes 6xx). Seules celles marquées <strong>incorporables</strong> sont ventilées sur les axes et centres analytiques. Les charges <strong>non incorporables</strong> (intérêts 661, exceptionnel 671…) restent uniquement dans la comptabilité générale et apparaissent dans le tableau de concordance.</p>
+                    <p>Les charges proviennent de la <strong>Comptabilité Générale</strong> (comptes 6xx). Seules celles marquées <strong>incorporables</strong> sont ventilées entre les centres d&apos;analyse. Les charges <strong>non incorporables</strong>, définies dans « Incorporations », restent uniquement dans la comptabilité générale et apparaissent dans le tableau de concordance.</p>
                 </div>
             </div>
 
@@ -424,6 +402,11 @@ export default function VentilationPage() {
 
             {/* Table */}
             <div className="space-y-3">
+                {filtered.length === 0 && (
+                    <div className="rounded-2xl border border-dashed border-border py-12 text-center text-sm text-muted-foreground">
+                        Aucune charge à afficher.
+                    </div>
+                )}
                 {filtered.map((charge) => {
                     const totalPct = charge.ventilations.reduce((s, v) => s + v.pourcentage, 0);
                     const ventilationOk = !charge.incorporable || Math.abs(totalPct - 100) < 0.01;
@@ -493,7 +476,6 @@ export default function VentilationPage() {
                                                         <div key={idx} className="bg-indigo-50/50 border border-indigo-100 rounded-xl p-3 flex items-center justify-between gap-2">
                                                             <div>
                                                                 <p className="text-xs font-semibold text-indigo-800">{getCentreLabel(v.centreId, centres)}</p>
-                                                                <p className="text-[10px] text-indigo-600">{getAxeLabel(v.axeId, axes)}</p>
                                                             </div>
                                                             <div className="text-right">
                                                                 <p className="text-sm font-bold text-indigo-700">{v.pourcentage}%</p>

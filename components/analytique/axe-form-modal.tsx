@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AxeAnalytique, TypeAxe, UniteOeuvre } from "@/lib/analytique/mock-data";
+import { AxeAnalytique, TypeAxe, UniteOeuvre } from "@/lib/analytique/types";
 import { AlertTriangle } from "lucide-react";
 import { FloatingModal } from "@/components/ui/floating-modal";
 

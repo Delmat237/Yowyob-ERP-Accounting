@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
-import { StatutPeriode } from "@/lib/analytique/mock-data";
+import { StatutPeriode } from "@/lib/analytique/types";
 import { hasPermission } from "@/src/lib/auth/roles";
 import { isPeriodeDesynchronisee, resolvePeriodeCG } from "@/lib/analytique/periodes-alignees";
 import { usePeriodesAnalytiquesAlignees } from "@/hooks/use-periodes-analytiques-alignees";
@@ -13,6 +14,8 @@ import {
     Lock, AlertTriangle, ArrowRightLeft, RefreshCw, Link2,
 } from "lucide-react";
 import { CustomPageLoader } from "@/components/ui/custom-page-loader";
+import { DataNotice } from "@/components/analytique/data-notice";
+import { reportFailure } from "@/lib/analytique/report-failure";
 
 const STATUTS: Record<StatutPeriode, { label: string; color: string; icon: React.ElementType }> = {
     OUVERT: { label: "Ouverte", color: "bg-slate-100 text-slate-700 border-slate-200", icon: Calendar },
@@ -32,11 +35,8 @@ export default function PeriodesPage() {
         exercices,
         loading,
         error,
-        usingMockFallback,
         usingCache,
         cacheTimestamp,
-        reload,
-        setStatutLocal,
         synchroniserClotures,
     } = usePeriodesAnalytiquesAlignees();
     const [isSyncing, setIsSyncing] = useState(false);
@@ -45,9 +45,14 @@ export default function PeriodesPage() {
 
     const handleSynchronize = async () => {
         setIsSyncing(true);
-        synchroniserClotures();
-        await reload();
-        setIsSyncing(false);
+        try {
+            await synchroniserClotures();
+            toast.success("Clôtures synchronisées");
+        } catch (error) {
+            reportFailure("Impossible de synchroniser les clôtures.")(error);
+        } finally {
+            setIsSyncing(false);
+        }
     };
 
     const exerciceLabel = (exerciceId: string) =>
@@ -61,7 +66,7 @@ export default function PeriodesPage() {
 
     return (
         <div className="space-y-6 animate-fade-in-up">
-            <OfflineCacheBanner visible={usingCache && !usingMockFallback} cachedAt={cacheTimestamp} />
+            <OfflineCacheBanner visible={usingCache} cachedAt={cacheTimestamp} />
             <div className="flex items-start justify-between gap-4">
                 <div>
                     <h1 className="text-2xl font-bold">Périodes analytiques</h1>
@@ -79,12 +84,7 @@ export default function PeriodesPage() {
                 </p>
             </div>
 
-            {error && (
-                <div className={`rounded-xl p-4 flex gap-3 text-sm border ${usingMockFallback ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-rose-50 border-rose-200 text-rose-800"}`}>
-                    <AlertCircle className="h-5 w-5 flex-shrink-0" />
-                    <p>{error}</p>
-                </div>
-            )}
+            <DataNotice message={error} />
 
             {!isResponsable && (
                 <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex gap-3 text-amber-800 text-sm">
@@ -199,14 +199,6 @@ export default function PeriodesPage() {
                                             </td>
                                             <td className="px-5 py-4">
                                                 <div className="flex items-center justify-end gap-2">
-                                                    {isResponsable && p.statut === "OUVERT" && !cg?.cloturee && (
-                                                        <button
-                                                            onClick={() => void setStatutLocal(p.id, "EN_COURS")}
-                                                            className="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-amber-200 text-amber-700 hover:bg-amber-50"
-                                                        >
-                                                            Démarrer
-                                                        </button>
-                                                    )}
                                                     {p.statut === "CLOTURE" && (
                                                         <span className="text-xs text-muted-foreground italic flex items-center gap-1">
                                                             <Lock className="h-3 w-3" />

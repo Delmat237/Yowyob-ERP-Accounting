@@ -5,13 +5,14 @@ export interface LigneImputationAnalytique {
     natureChargeId: string;
     montant: number;
     libelle?: string;
+    quantiteUO?: number;
 }
 
 /** Génère les lignes d'imputation (+ / −) selon la présence d'un centre source. */
 export function buildLignesImputation(
     entry: Pick<
         EcritureAnalytique,
-        "centreSourceId" | "centreDestinationId" | "natureChargeId" | "montant" | "libelleOperation"
+        "centreSourceId" | "centreDestinationId" | "natureChargeId" | "montant" | "quantiteUO" | "libelleOperation"
     >,
 ): LigneImputationAnalytique[] {
     if (entry.centreSourceId && entry.montant > 0) {
@@ -27,6 +28,7 @@ export function buildLignesImputation(
                 natureChargeId: entry.natureChargeId,
                 montant: entry.montant,
                 libelle: `${entry.libelleOperation} (entrée)`,
+                quantiteUO: entry.quantiteUO,
             },
         ];
     }
@@ -37,6 +39,7 @@ export function buildLignesImputation(
             natureChargeId: entry.natureChargeId,
             montant: entry.montant,
             libelle: entry.libelleOperation,
+            quantiteUO: entry.quantiteUO,
         },
     ];
 }

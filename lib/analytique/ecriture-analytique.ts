@@ -4,17 +4,12 @@ export type OrigineEcritureAnalytique = MethodeSaisieEcritures;
 
 export type StatutEcritureAnalytique = "BROUILLON" | "VALIDEE" | "REJETEE";
 
-export interface NatureChargeAnalytique {
-    id: string;
-    code: string;
-    libelle: string;
-}
-
 export interface LigneEcritureAnalytique {
     centreId: string;
     natureChargeId: string;
     montant: number;
     libelle?: string;
+    quantiteUO?: number;
 }
 
 export interface EcritureAnalytique {
@@ -33,6 +28,7 @@ export interface EcritureAnalytique {
     centreSourceId?: string;
     centreDestinationId: string;
     axeId: string;
+    /** Identifiant de la période (mensuelle) de l'écriture, malgré son nom historique. */
     exerciceAnalytiqueId: string;
 
     natureChargeId: string;
@@ -45,19 +41,15 @@ export interface EcritureAnalytique {
     ligneCGRef?: string;
 }
 
-/** Natures de charge (comptes classe 6 / réfléchis CA). */
-export const NATURES_CHARGE: NatureChargeAnalytique[] = [
-    { id: "605100", code: "605100", libelle: "Énergie et Électricité" },
-    { id: "606100", code: "606100", libelle: "Électricité" },
-    { id: "601000", code: "601000", libelle: "Achats de matières premières" },
-    { id: "641100", code: "641100", libelle: "Salaires et appointements" },
-    { id: "613200", code: "613200", libelle: "Locations immobilières" },
-    { id: "681000", code: "681000", libelle: "Dotations aux amortissements" },
-];
+const NUMERO_PIECE = /^(?:CA|ECRIT-ANALYTIQUE)-(\d{4})-(\d+)/;
 
-export function generateNumeroPiece(year = new Date().getFullYear(), seq?: number): string {
-    const next = seq ?? Math.floor(Math.random() * 9000) + 1000;
-    return `ECRIT-ANALYTIQUE-${year}-${String(next).padStart(4, "0")}`;
+/** Numéro qui suit le plus grand déjà utilisé cette année-là. */
+export function prochainNumeroPiece(numerosExistants: string[], year: number): string {
+    const dernier = numerosExistants.reduce((max, numero) => {
+        const match = NUMERO_PIECE.exec(numero);
+        return match && Number(match[1]) === year ? Math.max(max, Number(match[2])) : max;
+    }, 0);
+    return `ECRIT-ANALYTIQUE-${year}-${String(dernier + 1).padStart(4, "0")}`;
 }
 
 // Réexport des types journaux
@@ -70,14 +62,7 @@ export type {
 export {
     TYPE_JOURNAL_LABELS,
     COMPTES_REFLET_CLASSE_90,
-    DEFAULT_JOURNAUX_ANALYTIQUES,
     journalAfficheCentreSource,
     journalCentreSourceObligatoire,
     generateJournalCode,
 } from "@/lib/analytique/journal-analytique";
-
-export {
-    listJournauxAnalytiques,
-    listJournauxAnalytiquesActifs,
-    getJournalAnalytiqueById,
-} from "@/lib/analytique/journaux-analytiques-store";

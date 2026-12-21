@@ -154,12 +154,6 @@ export function deleteEcritureAnalytique(id: string): void {
     void persistEntry(entry, "DELETE");
 }
 
-export function countPiecesForYear(year: number): number {
-    return listEcrituresAnalytiques().filter((e) =>
-        e.numeroPiece.match(new RegExp(`^(CA|ECRIT-ANALYTIQUE)-${year}-`)),
-    ).length;
-}
-
 export async function reloadEcrituresFromCache(): Promise<void> {
     await hydrateMemoryCache();
 }

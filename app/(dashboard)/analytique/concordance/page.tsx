@@ -3,16 +3,17 @@
 import { useState } from "react";
 import {
     LigneConcordance, TypeDifference,
-} from "@/lib/analytique/mock-data";
+} from "@/lib/analytique/types";
 import { formatCurrency } from "@/lib/utils";
 import {
     Scale, CheckCircle2, AlertTriangle, ArrowRightLeft,
-    Plus, Pencil, Trash2, Info, ChevronDown, AlertCircle,
+    Plus, Pencil, Trash2, Info, ChevronDown,
 } from "lucide-react";
 import { FloatingModal } from "@/components/ui/floating-modal";
 import { ConfirmDialog } from "@/components/analytique/confirm-dialog";
 import { useConcordanceApi } from "@/hooks/use-concordance-api";
 import { CustomPageLoader } from "@/components/ui/custom-page-loader";
+import { DataNotice } from "@/components/analytique/data-notice";
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 const TYPE_LABELS: Record<TypeDifference, string> = {
@@ -33,7 +34,7 @@ const SIGNE_COLOR = {
 // ─── Modal ligne concordance ──────────────────────────────────────────────────
 function LigneConcModal({
     initial, onClose, onSave,
-}: { initial?: Partial<LigneConcordance>; onClose: () => void; onSave: (d: LigneConcordance) => void }) {
+}: { initial?: Partial<LigneConcordance>; onClose: () => void; onSave: (d: LigneConcordance) => Promise<unknown> }) {
     const [form, setForm] = useState<Partial<LigneConcordance>>({
         type: "CHARGE_NON_INC",
         label: "",
@@ -53,8 +54,9 @@ function LigneConcModal({
                     <button
                         disabled={!form.label?.trim() || !form.montant}
                         onClick={() => {
-                            onSave({ id: form.id ?? `lc-${Date.now()}`, type: form.type!, label: form.label!, description: form.description ?? "", signe: form.signe!, montant: form.montant! });
-                            onClose();
+                            onSave({ id: form.id ?? `lc-${Date.now()}`, type: form.type!, label: form.label!, description: form.description ?? "", signe: form.signe!, montant: form.montant! })
+                                .then(onClose)
+                                .catch(() => undefined);
                         }}
                         className="px-4 py-2 text-sm rounded-xl bg-blue-600 text-white hover:bg-blue-700 font-medium disabled:opacity-50"
                     >
@@ -137,10 +139,7 @@ export default function ConcordancePage() {
         concordance,
         loading,
         error,
-        usingApiEcritures,
-        usingConcordanceApi,
-        usingMockFallback,
-        hasLignesAuto,
+        totauxCGDisponibles,
     } = useConcordanceApi();
 
     const [modal, setModal] = useState<{ open: boolean; initial?: Partial<LigneConcordance> }>({ open: false });
@@ -149,11 +148,12 @@ export default function ConcordancePage() {
     const {
         periodeCG,
         resultCG,
+        totalChargesCG,
+        totalProduitsCG,
         totalNonInc,
         totalIncorporable,
-        totalAnalytiqueEcritures,
+        sommeDiff,
         resultCA,
-        resultatAnalytiqueProduits,
         ecartVerif,
         concordanceOk,
     } = concordance;
@@ -182,25 +182,19 @@ export default function ConcordancePage() {
                 <ConfirmDialog
                     title="Supprimer cette ligne ?"
                     onClose={() => setDeleteId(null)}
-                    onConfirm={async () => {
-                        await saveLignes(lignesManuelles.filter((l) => l.id !== deleteId));
-                        setDeleteId(null);
+                    onConfirm={() => {
+                        saveLignes(lignesManuelles.filter((l) => l.id !== deleteId))
+                            .then(() => setDeleteId(null))
+                            .catch(() => undefined);
                     }}
                 >
                     <p className="text-sm text-muted-foreground">Cette action est irréversible.</p>
                 </ConfirmDialog>
             )}
 
-            {(error || usingMockFallback) && (
-                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>
-                        {error ?? "Certaines données proviennent du mode démonstration."}
-                        {hasLignesAuto && " Lignes non incorporables générées depuis les charges ventilées."}
-                        {usingConcordanceApi && " Concordance synchronisée avec le serveur."}
-                        {usingApiEcritures && ` Écritures validées : ${formatCurrency(totalAnalytiqueEcritures)}.`}
-                    </span>
-                </div>
+            <DataNotice message={error} />
+            {!loading && !totauxCGDisponibles && !error && (
+                <DataNotice message="Les totaux de la comptabilité générale ne sont pas encore disponibles pour cette période." />
             )}
 
             {/* Header */}
@@ -238,7 +232,7 @@ export default function ConcordancePage() {
                         {periodeCG.cloturee ? "Clôturée" : "Ouverte"}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                        Comptabilité générale : charges {formatCurrency(periodeCG.totalChargesCG)} · produits {formatCurrency(periodeCG.totalProduitsCG)}
+                        Comptabilité générale : charges {formatCurrency(totalChargesCG)} · produits {formatCurrency(totalProduitsCG)}
                     </span>
                 </div>
             )}
@@ -253,13 +247,13 @@ export default function ConcordancePage() {
                     <p className="text-3xl font-bold text-cyan-700 relative z-10">{formatCurrency(resultCG)}</p>
                     <p className="text-xs text-cyan-600 mt-3 relative z-10 flex items-center gap-1">
                         <CheckCircle2 className="h-3.5 w-3.5" />
-                        {periodeCG ? `Source : période ${periodeCG.code}` : "Source : Yowyob-ERP-Accounting"}
+                        {periodeCG ? `Période ${periodeCG.code}` : "Écritures validées de la période"}
                     </p>
                     {/* Détail CG */}
                     <div className="mt-3 pt-3 border-t border-cyan-200 space-y-1 relative z-10">
                         <div className="flex justify-between text-xs text-cyan-700">
                             <span>Charges comptabilité générale</span>
-                            <span className="font-mono">{formatCurrency(periodeCG?.totalChargesCG ?? 0)}</span>
+                            <span className="font-mono">{formatCurrency(totalChargesCG)}</span>
                         </div>
                         <div className="flex justify-between text-xs text-cyan-700">
                             <span>Dont non incorporables</span>
@@ -296,7 +290,7 @@ export default function ConcordancePage() {
                         <div className={`flex items-center gap-1.5 text-xs font-bold px-2 py-1.5 rounded-lg ${concordanceOk ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
                             {concordanceOk
                                 ? <><CheckCircle2 className="h-3.5 w-3.5" /> Concordance vérifiée</>
-                                : <><AlertTriangle className="h-3.5 w-3.5" /> Écart : {formatCurrency(Math.abs(ecartVerif))}</>
+                                : <><AlertTriangle className="h-3.5 w-3.5" /> {ecartVerif === undefined ? "À vérifier" : `Écart : ${formatCurrency(Math.abs(ecartVerif))}`}</>
                             }
                         </div>
                     </div>
@@ -359,14 +353,14 @@ export default function ConcordancePage() {
                                     {formatCurrency(l.montant)}
                                 </td>
                                 <td className="px-3 py-3">
-                                    <div className="flex items-center gap-1">
+                                    {lignesManuelles.some((m) => m.id === l.id) ? <div className="flex items-center gap-1">
                                         <button onClick={() => setModal({ open: true, initial: l })} className="p-1.5 rounded hover:bg-primary/10 text-muted-foreground hover:text-primary">
                                             <Pencil className="h-3.5 w-3.5" />
                                         </button>
                                         <button onClick={() => setDeleteId(l.id)} className="p-1.5 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive">
                                             <Trash2 className="h-3.5 w-3.5" />
                                         </button>
-                                    </div>
+                                    </div> : <span className="text-xs text-muted-foreground">calculée</span>}
                                 </td>
                             </tr>
                         ))}
@@ -392,6 +386,14 @@ export default function ConcordancePage() {
                     <p>
                         La concordance est validée. Le résultat analytique reconstitué ({formatCurrency(resultCA)}) correspond
                         au résultat de la comptabilité générale ({formatCurrency(resultCG)}) après retraitements.
+                    </p>
+                </div>
+            ) : ecartVerif === undefined ? (
+                <div className="bg-muted/30 border border-border rounded-xl p-4 flex gap-3 text-sm">
+                    <Info className="h-5 w-5 flex-shrink-0" />
+                    <p>
+                        Pour vérifier la concordance, saisissez le chiffre d&apos;affaires et le coût de revient de chaque
+                        produit de la période dans <strong>Coûts complets</strong>.
                     </p>
                 </div>
             ) : (

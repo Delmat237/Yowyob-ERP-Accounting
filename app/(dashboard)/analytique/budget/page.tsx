@@ -187,7 +187,7 @@ export default function BudgetVsRealisePage() {
                     {vsLignes.length > 0 && (
                         <div className="rounded-xl border border-slate-200 overflow-hidden">
                             <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 text-sm font-semibold text-slate-700">
-                                Détail comparatif API {vsLoading ? "— chargement…" : ""}
+                                Détail par compte {vsLoading ? "— chargement…" : ""}
                             </div>
                             <div className="overflow-x-auto">
                                 <table className="w-full text-sm">

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { unwrapApiData } from '@/lib/analytique/analytique-api';
 import { mapCompteDtoToUi, mapCompteUiToDto } from '@/lib/analytique/analytique-mappers';
-import type { CompteAnalytique } from '@/lib/analytique/mock-data';
+import type { CompteAnalytique } from '@/lib/analytique/types';
 import { CA_CACHE_KEYS } from '@/lib/offline/cache-keys';
 import { ensureLocalId } from '@/lib/offline/ensure-local-id';
 import { fetchWithOfflineCache } from '@/lib/offline/fetch-with-cache';
@@ -107,7 +107,7 @@ export function useComptesAnalytiquesApi() {
     comptes,
     loading,
     error,
-    usingMockFallback: usingCache,
+    usingCache,
     reload: load,
     saveCompte,
     deleteCompte,

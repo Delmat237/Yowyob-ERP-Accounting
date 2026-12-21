@@ -1,13 +1,9 @@
-import type { CoutProduit, FicheCoutStandard, RegleIncorporation, LigneConcordance, PrixCessionInterne } from '@/lib/analytique/mock-data';
-import {
-  mockCoutsProduits,
-  mockFichesCoutStandard,
-  mockLignesConcordance,
-  mockPrixCessions,
-  mockReglesIncorporation,
-} from '@/lib/analytique/mock-data';
 import type { LigneImputationRationnelle } from '@/lib/analytique/couts-calculs';
 
+/**
+ * Saisies de travail gardées sur cet appareil : le serveur n'a pas encore de place pour elles, et les
+ * écrans qui les utilisent le disent. Tout le reste de l'analytique est enregistré côté serveur.
+ */
 export interface MouvementStock {
   id: string;
   date: string;
@@ -18,13 +14,8 @@ export interface MouvementStock {
 }
 
 const KEYS = {
-  imputation: 'ksm.analytique.imputation-rationnelle',
-  mouvements: 'ksm.analytique.mouvements-stock',
-  regles: 'ksm.analytique.regles-incorporation',
-  fiches: 'ksm.analytique.fiches-cout-standard',
-  concordance: 'ksm.analytique.lignes-concordance',
-  prixCessions: 'ksm.analytique.prix-cessions',
-  coutsProduits: 'ksm.analytique.couts-produits',
+  imputation: 'ksm.analytique.imputation-rationnelle.v2',
+  mouvements: 'ksm.analytique.mouvements-stock.v2',
 } as const;
 
 function readJson<T>(key: string, fallback: T): T {
@@ -39,15 +30,24 @@ function readJson<T>(key: string, fallback: T): T {
 
 function writeJson<T>(key: string, value: T): void {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(key, JSON.stringify(value));
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // stockage plein ou bloqué : la saisie reste à l'écran
+  }
 }
 
-export function listImputationRows(): LigneImputationRationnelle[] {
-  return readJson(KEYS.imputation, []);
+type ImputationParPeriode = Record<string, LigneImputationRationnelle[]>;
+
+export function listImputationRows(periodeId: string): LigneImputationRationnelle[] {
+  return readJson<ImputationParPeriode>(KEYS.imputation, {})[periodeId] ?? [];
 }
 
-export function saveImputationRows(rows: LigneImputationRationnelle[]): void {
-  writeJson(KEYS.imputation, rows);
+export function saveImputationRows(periodeId: string, rows: LigneImputationRationnelle[]): void {
+  writeJson(KEYS.imputation, {
+    ...readJson<ImputationParPeriode>(KEYS.imputation, {}),
+    [periodeId]: rows,
+  });
 }
 
 export function listMouvementsStockMap(): Record<string, MouvementStock[]> {
@@ -56,104 +56,4 @@ export function listMouvementsStockMap(): Record<string, MouvementStock[]> {
 
 export function saveMouvementsStockMap(map: Record<string, MouvementStock[]>): void {
   writeJson(KEYS.mouvements, map);
-}
-
-export function listReglesIncorporation(): RegleIncorporation[] {
-  const existing = readJson<RegleIncorporation[]>(KEYS.regles, []);
-  if (existing.length > 0) return existing;
-  writeJson(KEYS.regles, mockReglesIncorporation);
-  return mockReglesIncorporation;
-}
-
-export function saveReglesIncorporation(regles: RegleIncorporation[]): void {
-  writeJson(KEYS.regles, regles);
-}
-
-export function listFichesCoutStandard(): FicheCoutStandard[] {
-  const existing = readJson<FicheCoutStandard[]>(KEYS.fiches, []);
-  if (existing.length > 0) return existing;
-  writeJson(KEYS.fiches, mockFichesCoutStandard);
-  return mockFichesCoutStandard;
-}
-
-export function saveFichesCoutStandard(fiches: FicheCoutStandard[]): void {
-  writeJson(KEYS.fiches, fiches);
-}
-
-export function mouvementsInitiaux(p: CoutProduit): MouvementStock[] {
-  return [
-    {
-      id: `${p.id}-si`,
-      date: '2026-03-01',
-      libelle: 'Stock initial',
-      type: 'ENTREE',
-      quantite: 100,
-      prixUnitaire: Math.round(p.coutAchat * 0.0075),
-    },
-    {
-      id: `${p.id}-a1`,
-      date: '2026-03-08',
-      libelle: 'Achat matières premières',
-      type: 'ENTREE',
-      quantite: 200,
-      prixUnitaire: Math.round(p.coutAchat * 0.008),
-    },
-    {
-      id: `${p.id}-s1`,
-      date: '2026-03-15',
-      libelle: 'Consommation production',
-      type: 'SORTIE',
-      quantite: 150,
-      prixUnitaire: 0,
-    },
-    {
-      id: `${p.id}-a2`,
-      date: '2026-03-22',
-      libelle: 'Achat MP complémentaire',
-      type: 'ENTREE',
-      quantite: 100,
-      prixUnitaire: Math.round(p.coutAchat * 0.0085),
-    },
-  ];
-}
-
-export function getMouvementsForProduit(
-  produit: CoutProduit,
-  map?: Record<string, MouvementStock[]>,
-): MouvementStock[] {
-  const stored = map ?? listMouvementsStockMap();
-  return stored[produit.id] ?? mouvementsInitiaux(produit);
-}
-
-export function listLignesConcordance(): LigneConcordance[] {
-  const existing = readJson<LigneConcordance[]>(KEYS.concordance, []);
-  if (existing.length > 0) return existing;
-  writeJson(KEYS.concordance, mockLignesConcordance);
-  return mockLignesConcordance;
-}
-
-export function saveLignesConcordance(lignes: LigneConcordance[]): void {
-  writeJson(KEYS.concordance, lignes);
-}
-
-export function listPrixCessions(): PrixCessionInterne[] {
-  const existing = readJson<PrixCessionInterne[]>(KEYS.prixCessions, []);
-  if (existing.length > 0) return existing;
-  writeJson(KEYS.prixCessions, mockPrixCessions);
-  return mockPrixCessions;
-}
-
-export function savePrixCessions(cessions: PrixCessionInterne[]): void {
-  writeJson(KEYS.prixCessions, cessions);
-}
-
-export function listCoutsProduits(): CoutProduit[] {
-  const existing = readJson<CoutProduit[]>(KEYS.coutsProduits, []);
-  if (existing.length > 0) return existing;
-  writeJson(KEYS.coutsProduits, mockCoutsProduits);
-  return mockCoutsProduits;
-}
-
-export function saveCoutsProduits(produits: CoutProduit[]): void {
-  writeJson(KEYS.coutsProduits, produits);
 }

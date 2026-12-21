@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AxeAnalytique, TypeAxe } from "@/lib/analytique/mock-data";
+import { AxeAnalytique, TypeAxe } from "@/lib/analytique/types";
 import { Layers, ChevronDown, ChevronRight, Pencil, Trash2, Plus } from "lucide-react";
 
 const TYPE_LABELS: Record<TypeAxe, string> = {

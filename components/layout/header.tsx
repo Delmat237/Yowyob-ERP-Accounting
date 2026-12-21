@@ -83,7 +83,7 @@ const HELP_CONTENT = {
         title: "Administration",
         items: [
           { icon: ShieldCheck, label: "Attribuer les rôles comptables", href: "/accounting/role-assignment" },
-          { icon: BookOpen, label: "Installer un pack de localisation", href: "/accounting/ohada-pack" },
+          { icon: BookOpen, label: "Installer un pack comptable", href: "/accounting/ohada-pack" },
           { icon: FileClock, label: "Verrouiller une période", href: "/accounting/periods" },
           { icon: BarChart3, label: "Paramètres comptables", href: "/accounting/settings" },
         ],

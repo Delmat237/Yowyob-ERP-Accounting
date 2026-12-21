@@ -29,44 +29,6 @@ export const COMPTES_REFLET_CLASSE_90 = [
     { code: "906132", libelle: "Charges réfléchies - Loyers" },
 ];
 
-export const DEFAULT_JOURNAUX_ANALYTIQUES: JournalAnalytiqueConfig[] = [
-    {
-        id: "jal_reclass",
-        code: "JAL_RECLASS",
-        libelle: "Journal des Reclassements Internes",
-        type: "VIREMENTS_RECLASSEMENTS",
-        exigenceCentreSource: "OBLIGATOIRE",
-        compteRefletDefaut: "900000",
-        actif: true,
-    },
-    {
-        id: "jal_charge",
-        code: "JAL_CHARGE",
-        libelle: "Journal des charges directes",
-        type: "OPERATIONS_DIRECTES",
-        exigenceCentreSource: "DESACTIVEE",
-        compteRefletDefaut: "900000",
-        actif: true,
-    },
-    {
-        id: "jal_ventil",
-        code: "JAL_VENTIL",
-        libelle: "Journal de Ventilation",
-        type: "OPERATIONS_DIRECTES",
-        exigenceCentreSource: "DESACTIVEE",
-        actif: true,
-    },
-    {
-        id: "jal_supplet",
-        code: "JAL_SUPPL",
-        libelle: "Journal des charges supplétives",
-        type: "CHARGES_SUPPLEMENTAIRES",
-        exigenceCentreSource: "OPTIONNELLE",
-        compteRefletDefaut: "900000",
-        actif: true,
-    },
-];
-
 export function journalAfficheCentreSource(journal: JournalAnalytiqueConfig): boolean {
     return journal.exigenceCentreSource !== "DESACTIVEE";
 }

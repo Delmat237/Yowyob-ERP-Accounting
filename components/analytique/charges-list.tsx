@@ -1,6 +1,6 @@
 "use client";
 
-import { ChargeAnalytique, CentreAnalyse } from "@/lib/analytique/mock-data";
+import { ChargeAnalytique, CentreAnalyse } from "@/lib/analytique/types";
 import { formatCurrency } from "@/lib/utils";
 import { FileText, Pencil, Trash2 } from "lucide-react";
 

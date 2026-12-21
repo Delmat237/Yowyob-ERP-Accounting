@@ -1,6 +1,6 @@
 "use client";
 
-import { CentreAnalyse, TypeCentre, mockComptesAnalytiques } from "@/lib/analytique/mock-data";
+import { CentreAnalyse, TypeCentre } from "@/lib/analytique/types";
 import { GitBranch, Pencil, Trash2, User, Wallet } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 
@@ -37,7 +37,6 @@ export function CentresAnalyseList({ centres, onEdit, onDelete }: CentresAnalyse
                         <tr>
                             <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Identifiant</th>
                             <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Responsabilité</th>
-                            <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Compte 92</th>
                             <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Budget Alloué</th>
                             <th className="text-center px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Nature</th>
                             <th className="text-center px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Statut</th>
@@ -45,9 +44,7 @@ export function CentresAnalyseList({ centres, onEdit, onDelete }: CentresAnalyse
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-border/50">
-                        {centres.map((c) => {
-                            const account = mockComptesAnalytiques.find(acc => acc.id === c.compteAnalytiqueId);
-                            return (
+                        {centres.map((c) => (
                                 <tr key={c.id} className="hover:bg-secondary/30 transition-colors">
                                     <td className="px-4 py-4">
                                         <div className="flex flex-col">
@@ -60,17 +57,7 @@ export function CentresAnalyseList({ centres, onEdit, onDelete }: CentresAnalyse
                                             <User className="h-3 w-3" />
                                             <span>{c.responsable || "— Non assigné"}</span>
                                         </div>
-                                        <div className="text-[10px] italic mt-1">{c.uniteOeuvre}</div>
-                                    </td>
-                                    <td className="px-4 py-4">
-                                        {account ? (
-                                            <div className="flex items-center gap-2">
-                                                <span className="font-mono text-xs font-bold px-1.5 py-0.5 bg-muted rounded border border-border">{account.numero}</span>
-                                                <span className="text-[10px] text-muted-foreground truncate max-w-[100px]">{account.libelle}</span>
-                                            </div>
-                                        ) : (
-                                            <span className="text-xs text-rose-500 font-medium">Non lié</span>
-                                        )}
+                                        <div className="text-[10px] italic mt-1">{c.uniteOeuvre || "Sans unité d'œuvre"}</div>
                                     </td>
                                     <td className="px-4 py-4">
                                         {c.budgetAlloue ? (
@@ -100,8 +87,7 @@ export function CentresAnalyseList({ centres, onEdit, onDelete }: CentresAnalyse
                                         </div>
                                     </td>
                                 </tr>
-                            );
-                        })}
+                        ))}
                     </tbody>
                 </table>
             </div>

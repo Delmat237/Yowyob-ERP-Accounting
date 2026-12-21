@@ -41,8 +41,6 @@ import { BudgetDto } from '@/src/lib2/models/BudgetDto';
 import { AxeAnalytiqueDto } from '@/src/lib2/models/AxeAnalytiqueDto';
 import { mapBudgetDtoToItem } from '@/lib/accounting/budget-mappers';
 import { getPeriodesVisiblesUtilisateur } from '@/lib/accounting/periode-utilisateur';
-import { mockCentres, mockAxes } from '@/lib/analytique/mock-data';
-import type { CentreAnalyse } from '@/lib/analytique/mock-data';
 import { AccountingComptesService } from '@/src/lib2/services/AccountingComptesService';
 import type { CompteDto } from '@/src/lib2/models/CompteDto';
 
@@ -77,20 +75,6 @@ function mapAxeDto(dto: AxeAnalytiqueDto): AxeAnalytique {
             libelle: compteLibelles[index] ?? id,
         })),
     };
-}
-
-/** Résout l'axe analytique lié à un centre (id API ou correspondance par code). */
-function resolveAxeIdForCentre(centre: CentreAnalyse, activeAxes: AxeAnalytique[]): string | null {
-    const byId = activeAxes.find(a => a.id === centre.axeId);
-    if (byId) return byId.id;
-
-    const mockAxe = mockAxes.find(a => a.id === centre.axeId);
-    if (mockAxe) {
-        const byCode = activeAxes.find(a => a.code === mockAxe.code);
-        if (byCode) return byCode.id;
-    }
-
-    return null;
 }
 
 function mapBudgetDto(dto: BudgetDto): BudgetItem {
@@ -617,31 +601,9 @@ function SimpleBudgetForm({ budgets, axes, initialBudget, onCancel, onSubmit }: 
 
     const exercices = budgets.filter(b => b.type === 'EXERCICE');
     const activeAxes = axes.filter(a => a.actif);
-    const activeCentres = mockCentres.filter(c => c.actif);
-
-    const selectedAxeIds = useMemo(() => {
-        const ids = new Set<string>();
-        for (const centreId of selectedCentreIds) {
-            const centre = activeCentres.find(c => c.id === centreId);
-            if (!centre) continue;
-            const axeId = resolveAxeIdForCentre(centre, activeAxes);
-            if (axeId) ids.add(axeId);
-        }
-        return Array.from(ids);
-    }, [selectedCentreIds, activeCentres, activeAxes]);
-
-    const axesFromCentres = useMemo(
-        () => selectedAxeIds
-            .map(id => activeAxes.find(a => a.id === id))
-            .filter((a): a is AxeAnalytique => Boolean(a)),
-        [selectedAxeIds, activeAxes],
-    );
-
-    const axeDisplayLabel = axesFromCentres.length > 0
-        ? axesFromCentres.map(a => `${a.code} — ${a.libelle}`).join(' · ')
-        : selectedCentreIds.length > 0
-            ? 'Axe(s) introuvable(s) pour le(s) centre(s) sélectionné(s)'
-            : '';
+    // Côté serveur, un centre d'analyse est un axe analytique : un seul identifiant, une seule liste.
+    const activeCentres = activeAxes;
+    const selectedAxeIds = selectedCentreIds.filter(id => activeAxes.some(a => a.id === id));
 
     const parentBudget = budgets.find(b => b.id === parentId);
 
@@ -651,12 +613,6 @@ function SimpleBudgetForm({ budgets, axes, initialBudget, onCancel, onSubmit }: 
                 ? prev.filter(id => id !== centreId)
                 : [...prev, centreId]
         );
-    };
-
-    const getAxeLabelForCentre = (centre: CentreAnalyse) => {
-        const axeId = resolveAxeIdForCentre(centre, activeAxes);
-        const axe = activeAxes.find(a => a.id === axeId);
-        return axe ? `${axe.code} — ${axe.libelle}` : '—';
     };
 
     const comptesPourLignes = useMemo(() => {
@@ -871,71 +827,45 @@ function SimpleBudgetForm({ budgets, axes, initialBudget, onCancel, onSubmit }: 
                     <Input placeholder="Ex: Budget Q1 2026" value={nom} onChange={e => setNom(e.target.value)} className="border-slate-300" />
                 </div>
 
-                {/* Centres d'analyse (multi) & axes rattachés */}
-                {activeCentres.length > 0 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                            <Label className="text-sm font-semibold text-slate-700">
-                                Centres d&apos;analyse
-                                {selectedCentreIds.length > 0 && (
-                                    <span className="ml-2 text-xs font-normal text-slate-400">
-                                        ({selectedCentreIds.length} sélectionné{selectedCentreIds.length > 1 ? 's' : ''})
-                                    </span>
-                                )}
-                            </Label>
+                {/* Centres d'analyse */}
+                <div className="space-y-2">
+                    <Label className="text-sm font-semibold text-slate-700">
+                        Centres d&apos;analyse
+                        {selectedAxeIds.length > 0 && (
+                            <span className="ml-2 text-xs font-normal text-slate-400">
+                                ({selectedAxeIds.length} sélectionné{selectedAxeIds.length > 1 ? 's' : ''})
+                            </span>
+                        )}
+                    </Label>
+                    {activeCentres.length === 0 ? (
+                        <p className="rounded-lg border border-dashed border-slate-200 px-3 py-3 text-sm text-slate-500">
+                            Aucun centre d&apos;analyse actif. Vous pouvez créer le budget sans centre, ou d&apos;abord
+                            ajouter vos centres dans la comptabilité analytique.
+                        </p>
+                    ) : (
+                        <>
                             <div className="border border-slate-200 rounded-lg max-h-44 overflow-y-auto divide-y divide-slate-100">
                                 {activeCentres.map(centre => (
                                     <label
                                         key={centre.id}
-                                        className="flex items-start gap-3 px-3 py-2.5 hover:bg-slate-50 cursor-pointer"
+                                        className="flex items-center gap-3 px-3 py-2.5 hover:bg-slate-50 cursor-pointer text-sm text-slate-700"
                                     >
                                         <input
                                             type="checkbox"
                                             checked={selectedCentreIds.includes(centre.id)}
                                             onChange={() => toggleCentre(centre.id)}
-                                            className="mt-0.5 rounded"
+                                            className="rounded"
                                         />
-                                        <div className="min-w-0 flex-1">
-                                            <span className="text-sm text-slate-700 block">
-                                                {centre.code} — {centre.libelle}
-                                            </span>
-                                            <span className="text-[10px] text-slate-400">
-                                                Axe : {getAxeLabelForCentre(centre)}
-                                            </span>
-                                        </div>
+                                        {centre.code} — {centre.libelle}
                                     </label>
                                 ))}
                             </div>
                             <p className="text-xs text-slate-500">
-                                Plusieurs centres peuvent être sélectionnés, même sur des axes analytiques différents.
+                                Facultatif. Le budget couvre l&apos;ensemble des centres cochés.
                             </p>
-                        </div>
-                        <div className="space-y-2">
-                            <Label className="text-sm font-semibold text-slate-700">Axes analytiques rattachés</Label>
-                            {axesFromCentres.length > 0 ? (
-                                <div className="border border-slate-200 rounded-lg bg-slate-50 divide-y divide-slate-100">
-                                    {axesFromCentres.map(axe => (
-                                        <div key={axe.id} className="px-3 py-2 text-sm text-slate-700">
-                                            <span className="font-mono text-xs text-slate-500">{axe.code}</span>
-                                            <span className="mx-1.5 text-slate-300">—</span>
-                                            {axe.libelle}
-                                        </div>
-                                    ))}
-                                </div>
-                            ) : (
-                                <Input
-                                    readOnly
-                                    value={axeDisplayLabel}
-                                    placeholder="Sélectionnez un ou plusieurs centres"
-                                    className="border-slate-300 bg-slate-50 text-slate-700 cursor-default"
-                                />
-                            )}
-                            <p className="text-xs text-slate-500">
-                                Les axes sont déduits automatiquement des centres sélectionnés.
-                            </p>
-                        </div>
-                    </div>
-                )}
+                        </>
+                    )}
+                </div>
 
                 {/* Détail des lignes budgétaires */}
                 <div className="space-y-2">

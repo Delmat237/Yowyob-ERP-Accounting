@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Notebook, Search, AlertCircle } from "lucide-react";
+import { Plus, Notebook, Search } from "lucide-react";
 import { toast } from "sonner";
 import { useAnalytiqueCompose } from "@/hooks/use-analytique-compose";
 import { useJournauxAnalytiquesApi } from "@/hooks/use-journaux-analytiques-api";
@@ -12,9 +12,11 @@ import {
 import { JournalAnalytiqueForm } from "@/components/analytique/journal-analytique-form";
 import { CustomPageLoader } from "@/components/ui/custom-page-loader";
 import { cn } from "@/lib/utils";
+import { DataNotice } from "@/components/analytique/data-notice";
+import { reportFailure } from "@/lib/analytique/report-failure";
 
 export default function JournauxAnalytiquesPage() {
-    const { journaux, loading, error, usingMockFallback, saveJournal, createJournal } =
+    const { journaux, loading, error, saveJournal, createJournal } =
         useJournauxAnalytiquesApi();
     const [search, setSearch] = useState("");
     const { openForm, closeForm } = useAnalytiqueCompose();
@@ -35,8 +37,8 @@ export default function JournauxAnalytiquesPage() {
                         await createJournal(data);
                         closeForm();
                         toast.success("Journal analytique créé");
-                    } catch {
-                        toast.error("Impossible de créer le journal");
+                    } catch (error) {
+                        reportFailure("Impossible de créer le journal.")(error);
                     }
                 }}
             />,
@@ -54,8 +56,8 @@ export default function JournauxAnalytiquesPage() {
                         await saveJournal({ ...journal, ...data, id: journal.id });
                         closeForm();
                         toast.success("Journal mis à jour");
-                    } catch {
-                        toast.error("Impossible de mettre à jour le journal");
+                    } catch (error) {
+                        reportFailure("Impossible de mettre à jour le journal.")(error);
                     }
                 }}
             />,
@@ -68,12 +70,7 @@ export default function JournauxAnalytiquesPage() {
 
     return (
         <div className="space-y-6 animate-fade-in-up">
-            {error && (
-                <div className={`rounded-xl p-4 flex gap-3 text-sm border ${usingMockFallback ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-rose-50 border-rose-200 text-rose-800"}`}>
-                    <AlertCircle className="h-5 w-5 flex-shrink-0" />
-                    <p>{error}</p>
-                </div>
-            )}
+            <DataNotice message={error} />
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                     <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">

@@ -49,7 +49,7 @@ import type {
   ActiviteNormale,
   RegleIncorporation,
   ModeIncorporation,
-} from '@/lib/analytique/mock-data';
+} from '@/lib/analytique/types';
 import type { AnalytiqueConfig } from '@/lib/analytique/analytique-config-store';
 import type {
   CleRepartitionUi,
@@ -105,6 +105,7 @@ export function mapCompteDtoToUi(dto: CompteAnalytiqueDto): CompteAnalytique {
     classe: (dto.classe?.slice(0, 2) ?? '92') as ClasseAnalytique,
     actif: dto.actif ?? true,
     compteCGMiroir: dto.compteGeneralNo,
+    compteCGMiroirId: dto.compteGeneralId,
     description: dto.nature ? `Nature : ${dto.nature}` : undefined,
   };
 }
@@ -117,6 +118,7 @@ export function mapCompteUiToDto(data: Partial<CompteAnalytique>): CompteAnalyti
     libelle: data.libelle?.trim() ?? '',
     classe: data.classe ?? numero.slice(0, 2),
     nature: numero.startsWith('7') ? 'PRODUIT' : numero.startsWith('9') ? 'CHARGE_INDIRECTE' : 'CHARGE_DIRECTE',
+    compteGeneralId: data.compteCGMiroirId || undefined,
     actif: data.actif ?? true,
   };
 }
@@ -266,6 +268,7 @@ function mapLigneDtoToUi(
     natureChargeId,
     montant,
     libelle: ligne.libelle,
+    quantiteUO: ligne.quantiteUo,
   };
 }
 
@@ -275,6 +278,7 @@ function mapLigneUiToDto(ligne: LigneEcritureAnalytique): LigneImputationDto {
     montant: Math.abs(ligne.montant),
     sens: ligne.montant >= 0 ? 'DEBIT' : 'CREDIT',
     libelle: ligne.libelle,
+    quantiteUo: ligne.quantiteUO,
   };
 }
 
@@ -310,6 +314,7 @@ export function mapEcritureDtoToUi(dto: EcritureAnalytiqueDto): EcritureAnalytiq
     exerciceAnalytiqueId: dto.periodeId ?? '',
     natureChargeId,
     montant: dto.montantTotal ?? 0,
+    quantiteUO: positiveLine?.quantiteUO,
     lignes,
     ligneCGRef: dto.ecriturecgRef,
   };
@@ -329,6 +334,7 @@ export function mapEcritureUiToDto(
           centreDestinationId: data.centreDestinationId,
           natureChargeId: data.natureChargeId,
           montant: data.montant,
+          quantiteUO: data.quantiteUO,
           libelleOperation: data.libelleOperation,
         });
 
@@ -495,6 +501,11 @@ export function mapPrixCessionUiToDto(data: PrixCessionInterne): PrixCessionInte
   };
 }
 
+/** Une valeur absente reste absente : 0 voudrait dire « saisi à zéro ». */
+function nombreOuVide(value?: number | null): number | undefined {
+  return value == null ? undefined : Number(value);
+}
+
 export function mapCoutProduitDtoToUi(dto: CoutProduitDto): CoutProduit {
   return {
     id: dto.id ?? '',
@@ -505,6 +516,12 @@ export function mapCoutProduitDtoToUi(dto: CoutProduitDto): CoutProduit {
     coutRevient: Number(dto.coutRevient ?? 0),
     methodeStock: (dto.methodeStock ?? 'CUMP') as MethodeStock,
     periodeId: dto.periodeId ?? '',
+    coutMainOeuvre: nombreOuVide(dto.coutMainOeuvre),
+    chiffreAffaires: nombreOuVide(dto.chiffreAffaires),
+    chargesVariables: nombreOuVide(dto.chargesVariables),
+    chargesFixesSpecifiques: nombreOuVide(dto.chargesFixesSpecifiques),
+    quantitePrevue: nombreOuVide(dto.quantitePrevue),
+    quantiteReelle: nombreOuVide(dto.quantiteReelle),
   };
 }
 
@@ -518,6 +535,12 @@ export function mapCoutProduitUiToDto(data: CoutProduit): CoutProduitDto {
     coutRevient: data.coutRevient,
     methodeStock: data.methodeStock,
     periodeId: isUuid(data.periodeId) ? data.periodeId : undefined,
+    coutMainOeuvre: data.coutMainOeuvre,
+    chiffreAffaires: data.chiffreAffaires,
+    chargesVariables: data.chargesVariables,
+    chargesFixesSpecifiques: data.chargesFixesSpecifiques,
+    quantitePrevue: data.quantitePrevue,
+    quantiteReelle: data.quantiteReelle,
   };
 }
 

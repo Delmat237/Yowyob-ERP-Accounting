@@ -22,7 +22,9 @@ export function mapBudgetDtoToItem(dto: BudgetDto): BudgetItem {
         compteComptableLines: dto.compteLines?.map((line) => ({
             compteId: line.compteId ?? '',
             compteLibelle: line.libelleCompte ?? line.noCompte ?? '',
+            noCompte: line.noCompte,
             montant: line.montantAlloue ?? 0,
+            montantRealise: line.montantConsomme ?? 0,
             description: line.description ?? '',
         })),
         responsable: dto.createdBy,
@@ -45,5 +47,13 @@ export function mapBudgetItemsToLegacy(budgets: BudgetItem[]): Budget[] {
         dateDebut: b.dateDebut,
         dateFin: b.dateFin,
         statut: (b.statut === 'ACTIF' ? 'ACTIF' : b.statut === 'CLOTURE' ? 'CLOTURE' : 'BROUILLON') as Budget['statut'],
+        seuilAlerte: b.seuilAlerte,
+        lignes: (b.compteComptableLines ?? []).map((l, i) => ({
+            id: `${b.id}-${l.compteId || i}`,
+            compteComptable: [l.noCompte, l.compteLibelle].filter((v, j, t) => v && t.indexOf(v) === j).join(' - '),
+            description: l.description,
+            montantAlloue: l.montant,
+            montantRealise: l.montantRealise ?? 0,
+        })),
     }));
 }

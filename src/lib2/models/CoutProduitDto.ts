@@ -7,4 +7,10 @@ export type CoutProduitDto = {
   coutRevient?: number;
   methodeStock?: string;
   periodeId?: string;
+  coutMainOeuvre?: number;
+  chiffreAffaires?: number;
+  chargesVariables?: number;
+  chargesFixesSpecifiques?: number;
+  quantitePrevue?: number;
+  quantiteReelle?: number;
 };

@@ -141,15 +141,7 @@ export default function AccountingDashboard() {
   const [cashFlowData, setCashFlowData] = useState<any[]>([]);
   const [recentOps, setRecentOps] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
-  const [incomeVsExpense, setIncomeVsExpense] = useState<any[]>([
-    // Données de démonstration affichées tant que le backend ne répond pas
-    { period: 'Jan', Revenus: 1200000, Dépenses: 850000, Résultat: 350000 },
-    { period: 'Fév', Revenus: 1450000, Dépenses: 920000, Résultat: 530000 },
-    { period: 'Mar', Revenus: 1100000, Dépenses: 1050000, Résultat: 50000 },
-    { period: 'Avr', Revenus: 1800000, Dépenses: 1100000, Résultat: 700000 },
-    { period: 'Mai', Revenus: 1600000, Dépenses: 980000, Résultat: 620000 },
-    { period: 'Jun', Revenus: 2100000, Dépenses: 1300000, Résultat: 800000 },
-  ]);
+  const [incomeVsExpense, setIncomeVsExpense] = useState<any[]>([]);
   const [periodsList, setPeriodsList] = useState<any[]>([]);
   const [hasNoPeriods, setHasNoPeriods] = useState(false);
   const [usingCache, setUsingCache] = useState(false);
@@ -355,15 +347,7 @@ export default function AccountingDashboard() {
 
       /* 3. Journals */
       const journalsRes = await AccountingJournalManagementService.getAllJournals();
-      if (journalsRes.success && Array.isArray(journalsRes.data)) {
-        const COLORS = ['#6366f1', '#10b981', '#f43f5e', '#f59e0b', '#3b82f6', '#8b5cf6'];
-        setJournalActivity(journalsRes.data.map((j, i) => ({
-          name: j.libelle || j.codeJournal,
-          code: j.codeJournal,
-          count: j.ecritureComptable?.length || 0,
-          color: COLORS[i % COLORS.length],
-        })));
-      }
+      const journals = journalsRes.success && Array.isArray(journalsRes.data) ? journalsRes.data : [];
 
       /* 4. Pending entries */
       const nonValidatedRes = await AccountingEntriesService.getNonValidated();
@@ -397,7 +381,7 @@ export default function AccountingDashboard() {
         debit: e.montantTotalDebit || 0,
         credit: e.montantTotalCredit || 0,
         date: e.dateEcriture ? new Date(e.dateEcriture).toLocaleDateString('fr-FR') : '—',
-        status: e.statut || e.validee ? 'VALIDATED' : 'DRAFT',
+        status: e.validee ? 'VALIDATED' : 'DRAFT',
       }));
       setRecentOps(recent);
 
@@ -421,15 +405,17 @@ export default function AccountingDashboard() {
               Résultat: Number(dd?.resultat_net || 0),
             };
           } catch {
-            return { period: p.code, Revenus: 0, Dépenses: 0, Résultat: 0 };
+            // Période illisible : on l'écarte du graphique plutôt que d'afficher un zéro trompeur.
+            return null;
           }
         })
       );
 
       const trends = trendData
         .filter(r => r.status === 'fulfilled')
-        .map((r: any) => r.value);
-      if (trends.length > 1) setIncomeVsExpense(trends);
+        .map((r: any) => r.value)
+        .filter((point) => point !== null);
+      setIncomeVsExpense(trends);
 
     } catch (error) {
       const snapshot = await loadDashboardSnapshot();
@@ -819,6 +805,11 @@ export default function AccountingDashboard() {
             <CardDescription>Comparaison sur les dernières périodes comptables</CardDescription>
           </CardHeader>
           <CardContent>
+            {incomeVsExpense.length === 0 ? (
+              <div className="flex h-[280px] items-center justify-center text-sm text-slate-400">
+                Le graphique apparaîtra avec vos premières écritures validées.
+              </div>
+            ) : (
             <div className="h-[280px]">
               <ResponsiveContainer width="100%" height={280} minWidth={0}>
                 <AreaChart data={incomeVsExpense} margin={{ top: 5, right: 10, left: -10, bottom: 0 }}>
@@ -848,6 +839,7 @@ export default function AccountingDashboard() {
                 </AreaChart>
               </ResponsiveContainer>
             </div>
+            )}
           </CardContent>
         </Card>
 

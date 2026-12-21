@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CompteAnalytique } from "@/lib/analytique/mock-data";
+import { CompteAnalytique } from "@/lib/analytique/types";
 import {
   CLASSES_ANALYTIQUES,
   CLASSE_ANALYTIQUE_DESCRIPTIONS,

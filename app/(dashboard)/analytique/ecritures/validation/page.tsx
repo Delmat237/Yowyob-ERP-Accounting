@@ -3,19 +3,17 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-    CheckCircle, XCircle, Search, ShieldCheck, Eye, Loader2, FileClock, ArrowLeft, AlertCircle,
+    CheckCircle, XCircle, Search, ShieldCheck, Eye, Loader2, FileClock, ArrowLeft,
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatCurrency } from "@/lib/utils";
 import { useAutoRefresh, type AutoRefreshOptions } from "@/hooks/use-auto-refresh";
 import { useEcrituresAnalytiquesApi } from "@/hooks/use-ecritures-analytiques-api";
-import {
-    getJournalAnalytiqueById,
-    NATURES_CHARGE,
-    type EcritureAnalytique,
-} from "@/lib/analytique/ecriture-analytique";
+import type { EcritureAnalytique } from "@/lib/analytique/ecriture-analytique";
 import { formatMontantSigne } from "@/lib/analytique/ecriture-lignes";
 import { useCentresAnalyseApi } from "@/hooks/use-centres-analyse-api";
+import { useComptesAnalytiquesApi } from "@/hooks/use-comptes-analytiques-api";
+import { useJournauxAnalytiquesApi } from "@/hooks/use-journaux-analytiques-api";
 import { usePeriodesAnalytiquesAlignees } from "@/hooks/use-periodes-analytiques-alignees";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +26,7 @@ import {
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { CustomPageLoader } from "@/components/ui/custom-page-loader";
+import { DataNotice } from "@/components/analytique/data-notice";
 
 export default function ValidationEcrituresAnalytiquesPage() {
     const {
@@ -39,6 +38,8 @@ export default function ValidationEcrituresAnalytiquesPage() {
         reload,
     } = useEcrituresAnalytiquesApi();
     const { centres } = useCentresAnalyseApi();
+    const { comptes } = useComptesAnalytiquesApi();
+    const { journaux } = useJournauxAnalytiquesApi();
     const { periodes } = usePeriodesAnalytiquesAlignees();
     const [search, setSearch] = useState("");
     const [preview, setPreview] = useState<EcritureAnalytique | null>(null);
@@ -73,7 +74,7 @@ export default function ValidationEcrituresAnalytiquesPage() {
             await validateEcriture(id);
             setPreview(null);
         } catch {
-            toast.error("Impossible de valider l'écriture");
+            // L'erreur du serveur est déjà affichée par le hook.
         } finally {
             setValidatingId(null);
         }
@@ -90,7 +91,7 @@ export default function ValidationEcrituresAnalytiquesPage() {
             setRejectReason("");
             setPreview(null);
         } catch {
-            toast.error("Impossible de rejeter l'écriture");
+            // L'erreur du serveur est déjà affichée par le hook ; le motif saisi reste à l'écran.
         }
     };
 
@@ -100,12 +101,7 @@ export default function ValidationEcrituresAnalytiquesPage() {
 
     return (
         <div className="space-y-6 animate-fade-in-up">
-            {error && (
-                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>{error}</span>
-                </div>
-            )}
+            <DataNotice message={error} />
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                     <Link
@@ -211,9 +207,9 @@ export default function ValidationEcrituresAnalytiquesPage() {
                     </DialogHeader>
                     {preview && (
                         <div className="space-y-2 text-sm">
-                            <p><span className="text-muted-foreground">Journal :</span> {getJournalAnalytiqueById(preview.journalId)?.libelle}</p>
+                            <p><span className="text-muted-foreground">Journal :</span> {journaux.find((j) => j.id === preview.journalId)?.libelle ?? "—"}</p>
                             <p><span className="text-muted-foreground">Centre dest. :</span> {centres.find((c) => c.id === preview.centreDestinationId)?.libelle}</p>
-                            <p><span className="text-muted-foreground">Nature :</span> {NATURES_CHARGE.find((n) => n.id === preview.natureChargeId)?.libelle}</p>
+                            <p><span className="text-muted-foreground">Nature :</span> {comptes.find((c) => c.id === preview.natureChargeId)?.libelle ?? "Non reliée à un compte analytique"}</p>
                             <p><span className="text-muted-foreground">Période :</span> {periodes.find((p) => p.id === preview.exerciceAnalytiqueId)?.libelle}</p>
                             <p><span className="text-muted-foreground">Montant :</span> {formatCurrency(preview.montant)}</p>
                             {preview.ligneCGRef && (

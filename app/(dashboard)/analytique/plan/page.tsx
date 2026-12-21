@@ -1,11 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import {
-    mockPlansAnalytiques,
-    CompteAnalytique,
-    PlanAnalytique
-} from "@/lib/analytique/mock-data";
+import type { CompteAnalytique, PlanAnalytique } from "@/lib/analytique/types";
 import {
     CLASSES_ANALYTIQUES,
     CLASSE_ANALYTIQUE_LABELS,
@@ -20,9 +16,12 @@ import {
 import { PlanCompteAnalytiqueForm } from "@/components/analytique/plan-compte-analytique-form";
 import { useAnalytiqueCompose } from "@/hooks/use-analytique-compose";
 import { useComptesAnalytiquesApi } from "@/hooks/use-comptes-analytiques-api";
+import { usePeriodesAnalytiquesAlignees } from "@/hooks/use-periodes-analytiques-alignees";
+import { planCourant } from "@/lib/analytique/plans-analytiques";
 import { ConfirmDialog } from "@/components/analytique/confirm-dialog";
 import { CustomPageLoader } from "@/components/ui/custom-page-loader";
-import { AlertCircle } from "lucide-react";
+import { DataNotice } from "@/components/analytique/data-notice";
+import { reportFailure } from "@/lib/analytique/report-failure";
 
 const CLASS_CONFIG = Object.fromEntries(
     CLASSES_ANALYTIQUES.map((cl) => [
@@ -65,7 +64,8 @@ function PlanCard({ plan }: { plan: PlanAnalytique }) {
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 export default function PlanAnalytiquePage() {
-    const { comptes, loading, error, usingMockFallback, saveCompte, deleteCompte } = useComptesAnalytiquesApi();
+    const { comptes, loading, error, saveCompte, deleteCompte } = useComptesAnalytiquesApi();
+    const { exercices } = usePeriodesAnalytiquesAlignees();
     const [search, setSearch] = useState("");
     const [deleteId, setDeleteId] = useState<string | null>(null);
     const { openForm, closeForm } = useAnalytiqueCompose();
@@ -87,7 +87,7 @@ export default function PlanAnalytiquePage() {
     }, [comptes, search]);
 
     const handleSave = (data: Partial<CompteAnalytique>) => {
-        void saveCompte(data);
+        saveCompte(data).then(closeForm).catch(reportFailure("Impossible d'enregistrer le compte."));
     };
 
     const openCompteForm = (initial?: Partial<CompteAnalytique>) => {
@@ -96,16 +96,13 @@ export default function PlanAnalytiquePage() {
             <PlanCompteAnalytiqueForm
                 initial={initial}
                 onCancel={closeForm}
-                onSubmit={(data) => {
-                    handleSave(data);
-                    closeForm();
-                }}
+                onSubmit={handleSave}
             />,
         );
     };
 
     const compteToDelete = comptes.find(c => c.id === deleteId);
-    const planActif = mockPlansAnalytiques.find(p => p.statut === "ACTIF");
+    const planActif = planCourant(exercices);
 
     if (loading) {
         return <CustomPageLoader message="Chargement du plan analytique..." />;
@@ -113,19 +110,14 @@ export default function PlanAnalytiquePage() {
 
     return (
         <div className="space-y-6 animate-fade-in-up">
-            {error && (
-                <div className={`rounded-xl p-4 flex gap-3 text-sm border ${usingMockFallback ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-rose-50 border-rose-200 text-rose-800"}`}>
-                    <AlertCircle className="h-5 w-5 flex-shrink-0" />
-                    <p>{error}</p>
-                </div>
-            )}
+            <DataNotice message={error} />
             {/* Confirm delete */}
             {deleteId && (
                 <ConfirmDialog
                     title="Supprimer le compte ?"
                     onClose={() => setDeleteId(null)}
                     onConfirm={() => {
-                        void deleteCompte(deleteId);
+                        deleteCompte(deleteId).catch(reportFailure("Impossible de supprimer le compte."));
                         setDeleteId(null);
                     }}
                 >

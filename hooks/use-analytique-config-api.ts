@@ -1,51 +1,40 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { toast } from 'sonner';
 import { unwrapApiData } from '@/lib/analytique/analytique-api';
 import {
   mapConfigurationAnalytiqueDtoToUi,
   mapConfigurationAnalytiqueUiToDto,
 } from '@/lib/analytique/analytique-mappers';
-import {
-  getAnalytiqueConfig,
-  saveAnalytiqueConfig,
-  type AnalytiqueConfig,
-} from '@/lib/analytique/analytique-config-store';
-import { mockGlobalConfig } from '@/lib/analytique/mock-data';
+import { DEFAULT_CONFIG, type AnalytiqueConfig } from '@/lib/analytique/analytique-config-store';
+import { CA_CACHE_KEYS } from '@/lib/offline/cache-keys';
+import { loadServerList } from '@/lib/offline/load-server-list';
 import { AccountingAnalytiqueConfigService } from '@/src/lib2/services/AccountingAnalytiqueConfigService';
-
-const DEFAULT_CONFIG: AnalytiqueConfig = {
-  ...mockGlobalConfig,
-  importComptabiliteGeneraleActive: false,
-};
 
 export function useAnalytiqueConfigApi() {
   const [config, setConfig] = useState<AnalytiqueConfig>(DEFAULT_CONFIG);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [usingMockFallback, setUsingMockFallback] = useState(false);
+  const [usingCache, setUsingCache] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
-    setError(null);
-    setUsingMockFallback(false);
     try {
-      const response = await AccountingAnalytiqueConfigService.getConfig();
-      const loaded = mapConfigurationAnalytiqueDtoToUi(
-        unwrapApiData(response, 'Impossible de charger la configuration analytique.'),
-      );
-      setConfig(loaded);
-      saveAnalytiqueConfig(loaded);
-    } catch (err: unknown) {
-      const local = getAnalytiqueConfig();
-      setConfig(local);
-      setUsingMockFallback(true);
-      setError(
-        err instanceof Error
-          ? `${err.message} — affichage des données locales.`
-          : 'API indisponible — affichage des données locales.',
-      );
+      const result = await loadServerList<AnalytiqueConfig>({
+        cacheKey: CA_CACHE_KEYS.CONFIG,
+        fetcher: async () =>
+          mapConfigurationAnalytiqueDtoToUi(
+            unwrapApiData(
+              await AccountingAnalytiqueConfigService.getConfig(),
+              'Impossible de charger la configuration analytique.',
+            ),
+          ),
+        emptyValue: DEFAULT_CONFIG,
+        failureMessage: 'Impossible de charger la configuration analytique.',
+      });
+      setConfig(result.data);
+      setUsingCache(result.fromCache);
+      setError(result.notice);
     } finally {
       setLoading(false);
     }
@@ -55,25 +44,17 @@ export function useAnalytiqueConfigApi() {
     void load();
   }, [load]);
 
-  const saveConfig = useCallback(
-    async (next: AnalytiqueConfig) => {
-      if (usingMockFallback) {
-        saveAnalytiqueConfig(next);
-        setConfig(next);
-        return next;
-      }
-
-      const dto = mapConfigurationAnalytiqueUiToDto(next);
-      const response = await AccountingAnalytiqueConfigService.saveConfig(dto);
-      const saved = mapConfigurationAnalytiqueDtoToUi(
-        unwrapApiData(response, 'Impossible d\'enregistrer la configuration analytique.'),
-      );
-      saveAnalytiqueConfig(saved);
-      setConfig(saved);
-      return saved;
-    },
-    [usingMockFallback],
-  );
+  /** Enregistre sur le serveur ; l'erreur remonte à l'écran, qui l'affiche. */
+  const saveConfig = useCallback(async (next: AnalytiqueConfig) => {
+    const saved = mapConfigurationAnalytiqueDtoToUi(
+      unwrapApiData(
+        await AccountingAnalytiqueConfigService.saveConfig(mapConfigurationAnalytiqueUiToDto(next)),
+        "Impossible d'enregistrer la configuration analytique.",
+      ),
+    );
+    setConfig(saved);
+    return saved;
+  }, []);
 
   const resetConfig = useCallback(() => {
     const reset: AnalytiqueConfig = { ...DEFAULT_CONFIG };
@@ -81,14 +62,5 @@ export function useAnalytiqueConfigApi() {
     return reset;
   }, []);
 
-  return {
-    config,
-    setConfig,
-    loading,
-    error,
-    usingMockFallback,
-    reload: load,
-    saveConfig,
-    resetConfig,
-  };
+  return { config, setConfig, loading, error, usingCache, reload: load, saveConfig, resetConfig };
 }

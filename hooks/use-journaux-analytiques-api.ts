@@ -107,7 +107,7 @@ export function useJournauxAnalytiquesApi() {
     journaux,
     loading,
     error,
-    usingMockFallback: usingCache,
+    usingCache,
     reload: load,
     saveJournal,
     createJournal,

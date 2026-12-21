@@ -18,58 +18,6 @@ import {
 import { Budget } from './budget-list-view';
 import { cn } from '@/lib/utils';
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
-export interface BudgetLine {
-    id: string;
-    compteComptable: string;
-    description: string;
-    montantAlloue: number;
-    montantRealise: number;
-}
-
-export interface BudgetDetail extends Budget {
-    lines: BudgetLine[];
-}
-
-// ─── Mock réalisé par ligne (simulé en attendant le backend) ──────────────────
-
-function buildMockDetails(budgets: Budget[]): BudgetDetail[] {
-    return budgets.map((b) => ({
-        ...b,
-        lines: [
-            {
-                id: `${b.id}-l1`,
-                compteComptable: '601 - Achats de marchandises',
-                description: 'Approvisionnements',
-                montantAlloue: Math.round(b.montantAlloue * 0.4),
-                montantRealise: Math.round(b.montantConsomme * 0.45),
-            },
-            {
-                id: `${b.id}-l2`,
-                compteComptable: '641 - Salaires',
-                description: 'Charges de personnel',
-                montantAlloue: Math.round(b.montantAlloue * 0.35),
-                montantRealise: Math.round(b.montantConsomme * 0.30),
-            },
-            {
-                id: `${b.id}-l3`,
-                compteComptable: '623 - Publicité',
-                description: 'Communication & marketing',
-                montantAlloue: Math.round(b.montantAlloue * 0.15),
-                montantRealise: Math.round(b.montantConsomme * 0.15),
-            },
-            {
-                id: `${b.id}-l4`,
-                compteComptable: '613 - Loyers',
-                description: 'Charges locatives',
-                montantAlloue: Math.round(b.montantAlloue * 0.10),
-                montantRealise: Math.round(b.montantConsomme * 0.10),
-            },
-        ],
-    }));
-}
-
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function ecart(alloue: number, realise: number) {
@@ -152,10 +100,8 @@ export function BudgetVsRealiseView({ budgets, isLoading }: BudgetVsRealiseViewP
     const [filterAlerte, setFilterAlerte] = useState<string>('ALL');
     const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
-    const details = useMemo(() => buildMockDetails(budgets), [budgets]);
-
     const filtered = useMemo(() => {
-        return details.filter((b) => {
+        return budgets.filter((b) => {
             const matchSearch =
                 b.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
                 b.code.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -164,7 +110,7 @@ export function BudgetVsRealiseView({ budgets, isLoading }: BudgetVsRealiseViewP
             const matchStatut = filterStatut === 'ALL' || b.statut === filterStatut;
 
             const taux = tauxConsommation(b.montantAlloue, b.montantConsomme);
-            const statut = statutConsommation(taux);
+            const statut = statutConsommation(taux, b.seuilAlerte);
             const matchAlerte =
                 filterAlerte === 'ALL' ||
                 (filterAlerte === 'depassement' && statut === 'depassement') ||
@@ -173,17 +119,17 @@ export function BudgetVsRealiseView({ budgets, isLoading }: BudgetVsRealiseViewP
 
             return matchSearch && matchStatut && matchAlerte;
         });
-    }, [details, searchTerm, filterStatut, filterAlerte]);
+    }, [budgets, searchTerm, filterStatut, filterAlerte]);
 
     // KPIs globaux
     const totalAlloue = budgets.reduce((s, b) => s + b.montantAlloue, 0);
     const totalRealise = budgets.reduce((s, b) => s + b.montantConsomme, 0);
     const totalEcart = totalAlloue - totalRealise;
     const tauxGlobal = tauxConsommation(totalAlloue, totalRealise);
-    const nbDepassements = details.filter(b => tauxConsommation(b.montantAlloue, b.montantConsomme) > 100).length;
-    const nbAlertes = details.filter(b => {
+    const nbDepassements = budgets.filter(b => tauxConsommation(b.montantAlloue, b.montantConsomme) > 100).length;
+    const nbAlertes = budgets.filter(b => {
         const t = tauxConsommation(b.montantAlloue, b.montantConsomme);
-        return t >= 80 && t <= 100;
+        return statutConsommation(t, b.seuilAlerte) === 'alerte';
     }).length;
 
     const toggleExpand = (id: string) => {
@@ -308,7 +254,7 @@ export function BudgetVsRealiseView({ budgets, isLoading }: BudgetVsRealiseViewP
                         ) : (
                             filtered.map((budget) => {
                                 const taux = tauxConsommation(budget.montantAlloue, budget.montantConsomme);
-                                const statut = statutConsommation(taux);
+                                const statut = statutConsommation(taux, budget.seuilAlerte);
                                 const ecartVal = ecart(budget.montantAlloue, budget.montantConsomme);
                                 const isExpanded = expandedIds.has(budget.id);
 
@@ -389,9 +335,16 @@ export function BudgetVsRealiseView({ budgets, isLoading }: BudgetVsRealiseViewP
                                                                     </tr>
                                                                 </thead>
                                                                 <tbody className="divide-y divide-slate-100">
-                                                                    {budget.lines.map((line) => {
+                                                                    {budget.lignes.length === 0 && (
+                                                                        <tr>
+                                                                            <td colSpan={6} className="px-4 py-4 text-center text-xs text-slate-500">
+                                                                                Ce budget est global : il n'est pas découpé par compte.
+                                                                            </td>
+                                                                        </tr>
+                                                                    )}
+                                                                    {budget.lignes.map((line) => {
                                                                         const lineTaux = tauxConsommation(line.montantAlloue, line.montantRealise);
-                                                                        const lineStatut = statutConsommation(lineTaux);
+                                                                        const lineStatut = statutConsommation(lineTaux, budget.seuilAlerte);
                                                                         const lineEcart = ecart(line.montantAlloue, line.montantRealise);
                                                                         return (
                                                                             <tr key={line.id} className="hover:bg-slate-50/50">
@@ -421,14 +374,14 @@ export function BudgetVsRealiseView({ budgets, isLoading }: BudgetVsRealiseViewP
                                                                     })}
                                                                 </tbody>
                                                                 {/* Totaux ligne */}
-                                                                <tfoot className="bg-slate-100/80 border-t border-slate-200">
+                                                                {budget.lignes.length > 0 && <tfoot className="bg-slate-100/80 border-t border-slate-200">
                                                                     <tr>
                                                                         <td colSpan={2} className="px-4 py-2 text-xs font-bold text-slate-600 uppercase">Total</td>
                                                                         <td className="px-4 py-2 text-right font-mono text-xs font-black text-slate-800">
-                                                                            {budget.lines.reduce((s, l) => s + l.montantAlloue, 0).toLocaleString('fr-FR')}
+                                                                            {budget.lignes.reduce((s, l) => s + l.montantAlloue, 0).toLocaleString('fr-FR')}
                                                                         </td>
                                                                         <td className="px-4 py-2 text-right font-mono text-xs font-black text-indigo-700">
-                                                                            {budget.lines.reduce((s, l) => s + l.montantRealise, 0).toLocaleString('fr-FR')}
+                                                                            {budget.lignes.reduce((s, l) => s + l.montantRealise, 0).toLocaleString('fr-FR')}
                                                                         </td>
                                                                         <td className="px-4 py-2 text-right font-mono text-xs font-black">
                                                                             <span className={ecartVal >= 0 ? 'text-green-700' : 'text-red-700'}>
@@ -439,7 +392,7 @@ export function BudgetVsRealiseView({ budgets, isLoading }: BudgetVsRealiseViewP
                                                                             <ProgressBar taux={taux} statut={statut} />
                                                                         </td>
                                                                     </tr>
-                                                                </tfoot>
+                                                                </tfoot>}
                                                             </table>
                                                         </div>
                                                     </div>

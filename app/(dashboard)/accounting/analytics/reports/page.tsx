@@ -10,14 +10,14 @@ import { PermissionGuard } from '@/components/auth/permission-guard';
 const reports = [
     {
         title: 'Grand Livre Analytique',
-        description: 'Écritures ventilées par axe et compte analytique.',
+        description: 'Écritures analytiques validées, par centre et par compte.',
         href: '/accounting/analytics/ledger',
         icon: BookOpen,
     },
     {
-        title: 'Répartition par Axe',
-        description: 'Charges et produits agrégés par axe analytique.',
-        href: '/accounting/analytics',
+        title: 'Répartition par centre',
+        description: 'Charges de la période reçues par chaque centre d’analyse.',
+        href: '/analytique/repartition',
         icon: Layers,
     },
     {

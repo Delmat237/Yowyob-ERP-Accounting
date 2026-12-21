@@ -1,60 +1,51 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import { toast } from 'sonner';
 import { unwrapApiData } from '@/lib/analytique/analytique-api';
+import { apiErrorMessage } from '@/lib/analytique/api-error';
 import { mapEcritureDtoToUi, mapEcritureUiToDto } from '@/lib/analytique/analytique-mappers';
 import type { EcritureAnalytique, StatutEcritureAnalytique } from '@/lib/analytique/ecriture-analytique';
 import { buildLignesImputation } from '@/lib/analytique/ecriture-lignes';
-import {
-  createEcritureAnalytique as createEcritureLocal,
-  listEcrituresAnalytiques as listEcrituresLocal,
-  rejectEcritureAnalytique as rejectEcritureLocal,
-  validateEcritureAnalytique as validateEcritureLocal,
-} from '@/lib/analytique/ecritures-analytiques-store';
+import { createEcritureAnalytique as createEcritureHorsLigne } from '@/lib/analytique/ecritures-analytiques-store';
 import type { EcritureAnalytiqueFormData } from '@/components/analytique/ecriture-analytique-form';
 import { importDepuisCG } from '@/lib/analytique/import-cg-api';
+import { CA_CACHE_KEYS } from '@/lib/offline/cache-keys';
+import { isClientOffline } from '@/lib/offline/network-status';
+import { useServerList } from '@/hooks/use-server-list';
 import type { ImportCgRequestDto } from '@/src/lib2/models/ImportCgRequestDto';
 import { AccountingEcrituresAnalytiquesService } from '@/src/lib2/services/AccountingEcrituresAnalytiquesService';
 
-function sortEcritures(items: EcritureAnalytique[]): EcritureAnalytique[] {
-  return [...items].sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-  );
+function parDateDecroissante(a: EcritureAnalytique, b: EcritureAnalytique): number {
+  return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
 }
 
 export function useEcrituresAnalytiquesApi() {
-  const [ecritures, setEcritures] = useState<EcritureAnalytique[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [usingMockFallback, setUsingMockFallback] = useState(false);
+  const {
+    items: ecritures,
+    setItems: setEcritures,
+    loading,
+    error,
+    usingCache,
+    reload,
+  } = useServerList<EcritureAnalytique>({
+    cacheKey: CA_CACHE_KEYS.ECRITURES,
+    fetchList: async () =>
+      unwrapApiData(
+        await AccountingEcrituresAnalytiquesService.getAllEcritures(),
+        'Impossible de charger les écritures analytiques.',
+      ).map(mapEcritureDtoToUi),
+    sort: parDateDecroissante,
+    labels: { loadFailure: 'Impossible de charger les écritures analytiques.' },
+  });
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    setUsingMockFallback(false);
-    try {
-      const response = await AccountingEcrituresAnalytiquesService.getAllEcritures();
-      const list = unwrapApiData(response, 'Impossible de charger les écritures analytiques.').map(
-        mapEcritureDtoToUi,
-      );
-      setEcritures(sortEcritures(list));
-    } catch (err: unknown) {
-      setEcritures(sortEcritures(listEcrituresLocal()));
-      setUsingMockFallback(true);
-      setError(
-        err instanceof Error
-          ? `${err.message} — affichage des données de démonstration.`
-          : 'API indisponible — affichage des données de démonstration.',
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const replace = useCallback(
+    (saved: EcritureAnalytique) =>
+      setEcritures((prev) =>
+        prev.map((e) => (e.id === saved.id ? saved : e)).sort(parDateDecroissante),
+      ),
+    [setEcritures],
+  );
 
   const listByStatut = useCallback(
     (statut: StatutEcritureAnalytique) => ecritures.filter((e) => e.statut === statut),
@@ -63,100 +54,94 @@ export function useEcrituresAnalytiquesApi() {
 
   const createEcriture = useCallback(
     async (data: EcritureAnalytiqueFormData & { origine?: 'MANUELLE' | 'IMPORT_CG' }) => {
-      const lignes = buildLignesImputation(data);
-      const payload = { ...data, lignes, origine: data.origine ?? 'MANUELLE' };
+      const payload = {
+        ...data,
+        lignes: buildLignesImputation(data),
+        origine: data.origine ?? 'MANUELLE',
+      };
 
-      if (usingMockFallback) {
-        createEcritureLocal(payload);
-        setEcritures(sortEcritures(listEcrituresLocal()));
+      if (isClientOffline()) {
+        const attente = createEcritureHorsLigne(payload);
+        setEcritures((prev) => [attente, ...prev].sort(parDateDecroissante));
+        toast.success('Écriture gardée sur cet appareil', {
+          description: 'Elle sera envoyée au serveur au retour de la connexion.',
+        });
         return;
       }
 
-      const dto = mapEcritureUiToDto(payload);
-      const response = await AccountingEcrituresAnalytiquesService.createEcriture(dto);
       const saved = mapEcritureDtoToUi(
-        unwrapApiData(response, 'Impossible d\'enregistrer l\'écriture analytique.'),
+        unwrapApiData(
+          await AccountingEcrituresAnalytiquesService.createEcriture(mapEcritureUiToDto(payload)),
+          "Impossible d'enregistrer l'écriture analytique.",
+        ),
       );
-      setEcritures((prev) => sortEcritures([saved, ...prev]));
-      toast.success('Écriture enregistrée en brouillon');
+      setEcritures((prev) => [saved, ...prev].sort(parDateDecroissante));
+      toast.success('Écriture enregistrée en brouillon', {
+        description: 'Validez-la depuis la section Validation des écritures analytiques.',
+      });
     },
-    [usingMockFallback],
+    [setEcritures],
   );
 
   const validateEcriture = useCallback(
     async (id: string) => {
-      if (usingMockFallback) {
-        validateEcritureLocal(id);
-        setEcritures(sortEcritures(listEcrituresLocal()));
+      try {
+        replace(
+          mapEcritureDtoToUi(
+            unwrapApiData(
+              await AccountingEcrituresAnalytiquesService.validerEcriture(id),
+              "Impossible de valider l'écriture analytique.",
+            ),
+          ),
+        );
         toast.success('Écriture analytique validée');
-        return;
+      } catch (err: unknown) {
+        toast.error(apiErrorMessage(err, "Impossible de valider l'écriture analytique."));
+        throw err;
       }
-
-      const response = await AccountingEcrituresAnalytiquesService.validerEcriture(id);
-      const saved = mapEcritureDtoToUi(
-        unwrapApiData(response, 'Impossible de valider l\'écriture analytique.'),
-      );
-      setEcritures((prev) => sortEcritures(prev.map((e) => (e.id === saved.id ? saved : e))));
-      toast.success('Écriture analytique validée');
     },
-    [usingMockFallback],
+    [replace],
   );
 
   const rejectEcriture = useCallback(
     async (id: string, reason: string) => {
-      if (usingMockFallback) {
-        rejectEcritureLocal(id, reason);
-        setEcritures(sortEcritures(listEcrituresLocal()));
+      try {
+        replace(
+          mapEcritureDtoToUi(
+            unwrapApiData(
+              await AccountingEcrituresAnalytiquesService.rejeterEcriture(id, { raison: reason }),
+              "Impossible de rejeter l'écriture analytique.",
+            ),
+          ),
+        );
         toast.success('Écriture rejetée');
-        return;
+      } catch (err: unknown) {
+        toast.error(apiErrorMessage(err, "Impossible de rejeter l'écriture analytique."));
+        throw err;
       }
-
-      const response = await AccountingEcrituresAnalytiquesService.rejeterEcriture(id, {
-        raison: reason,
-      });
-      const saved = mapEcritureDtoToUi(
-        unwrapApiData(response, 'Impossible de rejeter l\'écriture analytique.'),
-      );
-      setEcritures((prev) => sortEcritures(prev.map((e) => (e.id === saved.id ? saved : e))));
-      toast.success('Écriture rejetée');
     },
-    [usingMockFallback],
-  );
-
-  const countPiecesForYear = useCallback(
-    (year: number) =>
-      ecritures.filter((e) =>
-        e.numeroPiece.match(new RegExp(`^(CA|ECRIT-ANALYTIQUE)-${year}-`)),
-      ).length,
-    [ecritures],
+    [replace],
   );
 
   const importCg = useCallback(
     async (options?: ImportCgRequestDto) => {
-      const result = await importDepuisCG(options, usingMockFallback);
-      if (!usingMockFallback && result.created.length > 0) {
-        setEcritures((prev) => sortEcritures([...result.created, ...prev]));
-      } else if (usingMockFallback) {
-        setEcritures(sortEcritures(listEcrituresLocal()));
-      } else {
-        await load();
-      }
+      const result = await importDepuisCG(options);
+      await reload();
       return result;
     },
-    [usingMockFallback, load],
+    [reload],
   );
 
   return {
     ecritures,
     loading,
     error,
-    usingMockFallback,
-    reload: load,
+    usingCache,
+    reload,
     listByStatut,
     createEcriture,
     validateEcriture,
     rejectEcriture,
-    countPiecesForYear,
     importCg,
   };
 }

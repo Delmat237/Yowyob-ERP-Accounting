@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import {
     CompteAnalytique,
     TYPE_SECTION_LABELS,
-} from "@/lib/analytique/mock-data";
+} from "@/lib/analytique/types";
 import {
     CLASSES_ANALYTIQUES,
     CLASSE_ANALYTIQUE_UI,
@@ -20,7 +20,8 @@ import { CompteAnalytiqueForm } from "@/components/analytique/compte-analytique-
 import { useAnalytiqueCompose } from "@/hooks/use-analytique-compose";
 import { useComptesAnalytiquesApi } from "@/hooks/use-comptes-analytiques-api";
 import { CustomPageLoader } from "@/components/ui/custom-page-loader";
-import { AlertCircle } from "lucide-react";
+import { DataNotice } from "@/components/analytique/data-notice";
+import { reportFailure } from "@/lib/analytique/report-failure";
 
 // ─── Config classes OHADA ──────────────────────────────────────────────────────
 const CLASSE_CONFIG = Object.fromEntries(
@@ -34,7 +35,7 @@ const CLASSES = CLASSES_ANALYTIQUES;
 
 // ─── Page ──────────────────────────────────────────────────────────────────────
 export default function ComptesAnalytiquesPage() {
-    const { comptes, loading, error, usingMockFallback, saveCompte, deleteCompte } = useComptesAnalytiquesApi();
+    const { comptes, loading, error, saveCompte, deleteCompte } = useComptesAnalytiquesApi();
     const [deleteId, setDeleteId] = useState<string | null>(null);
     const [search, setSearch] = useState("");
     const [classeFilter, setClasseFilter] = useState<ClasseAnalytique | "all">("all");
@@ -62,7 +63,7 @@ export default function ComptesAnalytiquesPage() {
     }, [filtered]);
 
     function handleSave(data: Partial<CompteAnalytique>) {
-        void saveCompte(data);
+        saveCompte(data).then(closeForm).catch(reportFailure("Impossible d'enregistrer le compte."));
     }
 
     function openCompteForm(initial?: Partial<CompteAnalytique>) {
@@ -71,16 +72,13 @@ export default function ComptesAnalytiquesPage() {
             <CompteAnalytiqueForm
                 initial={initial}
                 onCancel={closeForm}
-                onSubmit={(data) => {
-                    handleSave(data);
-                    closeForm();
-                }}
+                onSubmit={handleSave}
             />,
         );
     }
 
     function handleDelete(id: string) {
-        void deleteCompte(id);
+        deleteCompte(id).catch(reportFailure("Impossible de supprimer le compte."));
         setDeleteId(null);
     }
 
@@ -100,12 +98,7 @@ export default function ComptesAnalytiquesPage() {
 
     return (
         <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-300">
-            {error && (
-                <div className={`rounded-xl p-4 flex gap-3 text-sm border ${usingMockFallback ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-rose-50 border-rose-200 text-rose-800"}`}>
-                    <AlertCircle className="h-5 w-5 flex-shrink-0" />
-                    <p>{error}</p>
-                </div>
-            )}
+            <DataNotice message={error} />
             {/* Modal de Suppression */}
             {deleteId && (
                 <ConfirmDialog

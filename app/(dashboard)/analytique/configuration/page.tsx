@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { MethodeStock } from '@/lib/analytique/mock-data';
+import { MethodeStock } from '@/lib/analytique/types';
+import { apiErrorMessage } from '@/lib/analytique/api-error';
 import { type AnalytiqueConfig } from '@/lib/analytique/analytique-config-store';
 import { useAnalytiqueConfigApi } from '@/hooks/use-analytique-config-api';
 import { importDepuisCG } from '@/lib/analytique/import-cg-api';
@@ -19,10 +20,10 @@ import {
     Zap,
     Scale,
     FileClock,
-    AlertTriangle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { CustomPageLoader } from '@/components/ui/custom-page-loader';
+import { DataNotice } from "@/components/analytique/data-notice";
 
 export default function ConfigurationPage() {
     const router = useRouter();
@@ -32,7 +33,6 @@ export default function ConfigurationPage() {
         saveConfig,
         resetConfig,
         error,
-        usingMockFallback,
     } = useAnalytiqueConfigApi();
     const [draft, setDraft] = useState<AnalytiqueConfig | null>(null);
     const [isSaving, setIsSaving] = useState(false);
@@ -70,7 +70,7 @@ export default function ConfigurationPage() {
             });
         } catch (err: unknown) {
             toast.error(
-                err instanceof Error ? err.message : "Impossible d'enregistrer la configuration.",
+                apiErrorMessage(err, "Impossible d'enregistrer la configuration."),
             );
         } finally {
             setIsSaving(false);
@@ -89,12 +89,7 @@ export default function ConfigurationPage() {
 
     return (
         <div className="space-y-8 animate-fade-in-up max-w-5xl mx-auto pb-12">
-            {usingMockFallback && error && (
-                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                    <AlertTriangle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                    <p>{error}</p>
-                </div>
-            )}
+            <DataNotice message={error} />
 
             <div className="flex items-center justify-between border-b border-border pb-6">
                 <div>

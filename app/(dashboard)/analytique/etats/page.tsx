@@ -2,11 +2,16 @@
 
 import { useState, useMemo } from "react";
 import { formatCurrency } from "@/lib/utils";
-import { FileText, Download, Printer, Filter, ChevronDown, CheckCircle2, AlertCircle } from "lucide-react";
+import { FileText, Download, Printer, Filter, ChevronDown, CheckCircle2 } from "lucide-react";
 import { PieChart, Pie, Cell, Tooltip, Legend } from "recharts";
 import { ChartContainer } from "@/components/ui/chart-container";
 import { useEtatsAnalytiquesApi } from "@/hooks/use-etats-analytiques-api";
 import { CustomPageLoader } from "@/components/ui/custom-page-loader";
+import { DataNotice } from "@/components/analytique/data-notice";
+import { moins } from "@/lib/analytique/couts-calculs";
+
+const NON_RENSEIGNE = "non renseigné";
+const montant = (v?: number) => (v === undefined ? NON_RENSEIGNE : formatCurrency(v));
 
 const COLORS = ["#4f46e5", "#06b6d4", "#10b981", "#f59e0b", "#ef4444"];
 
@@ -18,38 +23,26 @@ export default function EtatsReportingPage() {
         setPeriodeId,
         selectedPeriode,
         produits,
+        totaux,
         repartition,
+        lignesConcordance,
         concordance,
         loading,
         error,
-        usingApiEcritures,
-        usingMockFallback,
         ecrituresValideesCount,
     } = useEtatsAnalytiquesApi();
 
     const [reportType, setReportType] = useState<"resultats" | "repartition" | "concordance">("resultats");
     const [showDropdown, setShowDropdown] = useState(false);
 
-    const caTotal = useMemo(() => produits.reduce((s, p) => s + p.CA, 0), [produits]);
-    const cvTotal = useMemo(() => produits.reduce((s, p) => s + p.CV, 0), [produits]);
-    const mcvTotal = useMemo(() => caTotal - cvTotal, [caTotal, cvTotal]);
-    const cfSpecTotal = useMemo(() => produits.reduce((s, p) => s + p.CFspec, 0), [produits]);
-    const fraisCommuns = useMemo(
-        () => Math.round(produits.reduce((s, p) => s + p.coutAchat, 0) * 0.1),
-        [produits]
-    );
-    const resultatAnalytique = useMemo(() => mcvTotal - cfSpecTotal - fraisCommuns, [mcvTotal, cfSpecTotal, fraisCommuns]);
-
     const pieData = useMemo(() => {
-        const principaux = repartition.filter((c) => c.nature.includes("PRINCIPAL")).reduce((s, c) => s + c.montant, 0);
-        const auxiliaires = repartition.filter((c) => c.nature.includes("AUXILIAIRE")).reduce((s, c) => s + c.montant, 0);
-        const fraisNonRep = Math.max(0, fraisCommuns - principaux - auxiliaires);
-        const data = [];
-        if (principaux > 0) data.push({ name: "Centres Principaux", value: principaux });
-        if (auxiliaires > 0) data.push({ name: "Centres Auxiliaires", value: auxiliaires });
-        if (fraisNonRep > 0) data.push({ name: "Frais Généraux Non Répartis", value: fraisNonRep });
-        return data;
-    }, [repartition, fraisCommuns]);
+        const total = (nature: string) =>
+            repartition.filter((c) => c.nature.includes(nature)).reduce((s, c) => s + c.montant, 0);
+        return [
+            { name: "Centres principaux", value: total("PRINCIPAL") },
+            { name: "Centres auxiliaires", value: total("AUXILIAIRE") },
+        ].filter((part) => part.value > 0);
+    }, [repartition]);
 
     const totalChargesVentilees = useMemo(() => repartition.reduce((s, c) => s + c.montant, 0), [repartition]);
     const noData = produits.length === 0;
@@ -60,15 +53,7 @@ export default function EtatsReportingPage() {
 
     return (
         <div className="space-y-6 animate-fade-in-up">
-            {(error || usingMockFallback) && (
-                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 print:hidden">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>
-                        {error ?? "Certaines données proviennent du mode démonstration."}
-                        {usingApiEcritures && ` ${ecrituresValideesCount} écriture(s) validée(s) agrégée(s) pour la répartition.`}
-                    </span>
-                </div>
-            )}
+            <DataNotice message={error} />
 
             {/* En-tête */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 print:hidden">
@@ -154,7 +139,7 @@ export default function EtatsReportingPage() {
                                     <tr>
                                         <th className="px-5 py-3 text-left font-semibold text-muted-foreground uppercase text-xs">Désignation</th>
                                         {produits.map((p) => (
-                                            <th key={p.id} className="px-5 py-3 text-right font-semibold text-muted-foreground uppercase text-xs">{p.libelle}</th>
+                                            <th key={p.id} className="px-5 py-3 text-right font-semibold text-muted-foreground uppercase text-xs">{p.produit}</th>
                                         ))}
                                         <th className="px-5 py-3 text-right font-semibold text-indigo-600 uppercase text-xs">Total Ligne</th>
                                     </tr>
@@ -162,48 +147,50 @@ export default function EtatsReportingPage() {
                                 <tbody>
                                     <tr className="border-b border-border/50">
                                         <td className="px-5 py-3 font-medium">Chiffre d&apos;Affaires</td>
-                                        {produits.map((p) => <td key={p.id} className="px-5 py-3 text-right font-mono text-emerald-700">{formatCurrency(p.CA)}</td>)}
-                                        <td className="px-5 py-3 text-right font-mono font-bold text-indigo-700">{formatCurrency(caTotal)}</td>
+                                        {produits.map((p) => <td key={p.id} className="px-5 py-3 text-right font-mono text-emerald-700">{montant(p.CA)}</td>)}
+                                        <td className="px-5 py-3 text-right font-mono font-bold text-indigo-700">{montant(totaux.CA)}</td>
                                     </tr>
                                     <tr className="border-b border-border/50 text-muted-foreground">
                                         <td className="px-5 py-3">(-) Coûts Variables</td>
-                                        {produits.map((p) => <td key={p.id} className="px-5 py-3 text-right font-mono">{formatCurrency(p.CV)}</td>)}
-                                        <td className="px-5 py-3 text-right font-mono font-bold">{formatCurrency(cvTotal)}</td>
+                                        {produits.map((p) => <td key={p.id} className="px-5 py-3 text-right font-mono">{montant(p.CV)}</td>)}
+                                        <td className="px-5 py-3 text-right font-mono font-bold">{montant(totaux.CV)}</td>
                                     </tr>
                                     <tr className="border-b-2 border-border font-bold">
                                         <td className="px-5 py-3">Marge sur Coût Variable</td>
-                                        {produits.map((p) => <td key={p.id} className="px-5 py-3 text-right font-mono">{formatCurrency(p.CA - p.CV)}</td>)}
-                                        <td className="px-5 py-3 text-right font-mono text-indigo-700">{formatCurrency(mcvTotal)}</td>
+                                        {produits.map((p) => <td key={p.id} className="px-5 py-3 text-right font-mono">{montant(moins(p.CA, p.CV))}</td>)}
+                                        <td className="px-5 py-3 text-right font-mono text-indigo-700">{montant(totaux.MCV)}</td>
                                     </tr>
                                     <tr className="border-b border-border/50 text-muted-foreground">
                                         <td className="px-5 py-3">(-) Coûts Fixes Spécifiques</td>
-                                        {produits.map((p) => <td key={p.id} className="px-5 py-3 text-right font-mono">{formatCurrency(p.CFspec)}</td>)}
-                                        <td className="px-5 py-3 text-right font-mono font-bold">{formatCurrency(cfSpecTotal)}</td>
+                                        {produits.map((p) => <td key={p.id} className="px-5 py-3 text-right font-mono">{montant(p.CFspec)}</td>)}
+                                        <td className="px-5 py-3 text-right font-mono font-bold">{montant(totaux.CFspec)}</td>
                                     </tr>
                                     <tr className="border-b-2 border-border font-bold">
                                         <td className="px-5 py-3 text-violet-700">Marge sur Coût Spécifique</td>
-                                        {produits.map((p) => <td key={p.id} className="px-5 py-3 text-right font-mono text-violet-700">{formatCurrency(p.CA - p.CV - p.CFspec)}</td>)}
-                                        <td className="px-5 py-3 text-right font-mono text-violet-700">{formatCurrency(mcvTotal - cfSpecTotal)}</td>
+                                        {produits.map((p) => <td key={p.id} className="px-5 py-3 text-right font-mono text-violet-700">{montant(moins(p.CA, p.CV, p.CFspec))}</td>)}
+                                        <td className="px-5 py-3 text-right font-mono text-violet-700">{montant(moins(totaux.MCV, totaux.CFspec))}</td>
                                     </tr>
                                     <tr className="border-b-2 border-dashed border-border">
-                                        <td className="px-5 py-3">(-) Frais Généraux Communs (Non affectables)</td>
+                                        <td className="px-5 py-3">(-) Charges fixes communes</td>
                                         {produits.map((p) => <td key={p.id} className="px-5 py-3 text-right text-muted-foreground">—</td>)}
-                                        <td className="px-5 py-3 text-right font-mono text-rose-600 bg-rose-50/50">{formatCurrency(fraisCommuns)}</td>
+                                        <td className="px-5 py-3 text-right font-mono text-rose-600 bg-rose-50/50">{montant(totaux.CFcommunes)}</td>
                                     </tr>
-                                    <tr className={resultatAnalytique >= 0 ? "bg-emerald-50" : "bg-rose-50"}>
-                                        <td className={`px-5 py-4 font-bold text-base ${resultatAnalytique >= 0 ? "text-emerald-900" : "text-rose-800"}`}>RÉSULTAT ANALYTIQUE</td>
+                                    <tr className={(totaux.resultat ?? 0) >= 0 ? "bg-emerald-50" : "bg-rose-50"}>
+                                        <td className="px-5 py-4 font-bold text-base">RÉSULTAT ANALYTIQUE</td>
                                         {produits.map((p) => {
-                                            const res = p.CA - p.CV - p.CFspec;
-                                            return <td key={p.id} className={`px-5 py-4 text-right font-mono font-bold text-base ${res >= 0 ? "text-emerald-700" : "text-rose-600"}`}>{formatCurrency(res)}</td>;
+                                            const res = moins(p.CA, p.coutRevient);
+                                            return <td key={p.id} className={`px-5 py-4 text-right font-mono font-bold ${(res ?? 0) >= 0 ? "text-emerald-700" : "text-rose-600"}`}>{montant(res)}</td>;
                                         })}
-                                        <td className={`px-5 py-4 text-right font-mono font-bold text-lg ${resultatAnalytique >= 0 ? "text-emerald-800" : "text-rose-700"}`}>{formatCurrency(resultatAnalytique)}</td>
+                                        <td className={`px-5 py-4 text-right font-mono font-bold text-lg ${(totaux.resultat ?? 0) >= 0 ? "text-emerald-800" : "text-rose-700"}`}>{montant(totaux.resultat)}</td>
                                     </tr>
                                 </tbody>
                             </table>
                         </div>
                     </div>
                     <div className="bg-muted/30 border border-border rounded-xl p-3 text-xs text-muted-foreground">
-                        <strong>Note :</strong> Chiffre d&apos;affaires = coût de revient × 1,35 | Coûts variables = coût de production × 0,85 | Coûts fixes spécifiques = coût de production × 0,12 | Frais généraux = Σ(coûts d&apos;achat) × 10%
+                        <strong>Lecture :</strong> le résultat d&apos;un produit est son chiffre d&apos;affaires moins son coût de revient complet. Les
+                        charges fixes communes sont la part des coûts de revient qui n&apos;est ni variable ni propre à un produit.
+                        « {NON_RENSEIGNE} » : montant à saisir dans Coûts complets.
                     </div>
                 </div>
             )}
@@ -215,13 +202,15 @@ export default function EtatsReportingPage() {
                 <div className="space-y-4" id="print-repartition">
                     <div className="bg-card border border-border rounded-2xl shadow-sm p-4 text-center">
                         <h2 className="text-lg font-bold">ÉTAT 2 : Synthèse des Charges par Centres d&apos;Analyse</h2>
-                        <p className="text-sm text-muted-foreground mt-1">Période : {selectedPeriode?.libelle}</p>
+                        <p className="text-sm text-muted-foreground mt-1">
+                            Période : {selectedPeriode?.libelle} · {ecrituresValideesCount} écriture(s) analytique(s) validée(s)
+                        </p>
                     </div>
 
                     {repartition.length === 0 ? (
                         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-center">
-                            <p className="text-sm text-amber-800 font-semibold">Aucune charge ventilée incorporable pour cette période.</p>
-                            <p className="text-xs text-amber-600 mt-1">Les charges ventilées sont saisies dans le module Ventilation Analytique.</p>
+                            <p className="text-sm text-amber-800 font-semibold">Aucune charge ventilée ni écriture analytique validée pour cette période.</p>
+                            <p className="text-xs text-amber-600 mt-1">Ventilez une charge ou validez une écriture analytique pour remplir cet état.</p>
                         </div>
                     ) : (
                         <>
@@ -326,7 +315,7 @@ export default function EtatsReportingPage() {
                     {!concordance.periodeCG ? (
                         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-center">
                             <p className="text-sm text-amber-800 font-semibold">Aucune période de comptabilité générale liée à cette période analytique.</p>
-                            <p className="text-xs text-amber-600 mt-1">Liez la période dans le module Périodes (Janvier, Février ou Mars 2026 ont une période comptabilité générale).</p>
+                            <p className="text-xs text-amber-600 mt-1">Les périodes se créent en comptabilité générale, avec l&apos;exercice.</p>
                         </div>
                     ) : (
                         <>
@@ -334,7 +323,7 @@ export default function EtatsReportingPage() {
                                 {[
                                     { label: "Produits comptabilité générale", val: concordance.totalProduitsCG, color: "text-emerald-700", bg: "bg-emerald-50 border-emerald-200" },
                                     { label: "Charges comptabilité générale", val: concordance.totalChargesCG, color: "text-rose-600", bg: "bg-rose-50 border-rose-200" },
-                                    { label: "Résultat net comptabilité générale", val: concordance.resultatCG, color: concordance.resultatCG >= 0 ? "text-indigo-700" : "text-rose-600", bg: "bg-indigo-50 border-indigo-200" },
+                                    { label: "Résultat net comptabilité générale", val: concordance.resultCG, color: concordance.resultCG >= 0 ? "text-indigo-700" : "text-rose-600", bg: "bg-indigo-50 border-indigo-200" },
                                 ].map((k) => (
                                     <div key={k.label} className={`rounded-2xl border p-5 shadow-sm ${k.bg}`}>
                                         <p className="text-xs font-semibold text-muted-foreground uppercase">{k.label}</p>
@@ -364,9 +353,9 @@ export default function EtatsReportingPage() {
                                             <td className="px-4 py-3">Résultat net Comptabilité Générale</td>
                                             <td className="px-4 py-3 hidden md:table-cell" />
                                             <td className="px-4 py-3 text-center text-muted-foreground">—</td>
-                                            <td className="px-4 py-3 text-right font-mono text-indigo-700">{formatCurrency(concordance.resultatCG)}</td>
+                                            <td className="px-4 py-3 text-right font-mono text-indigo-700">{formatCurrency(concordance.resultCG)}</td>
                                         </tr>
-                                        {concordance.lignes.map((l) => (
+                                        {lignesConcordance.map((l) => (
                                             <tr key={l.id} className="border-b border-border/30 hover:bg-secondary/20">
                                                 <td className="px-4 py-2.5 text-xs text-muted-foreground">{l.type}</td>
                                                 <td className="px-4 py-2.5 font-medium">{l.label}</td>
@@ -381,14 +370,14 @@ export default function EtatsReportingPage() {
                                             <td colSpan={2} className="px-4 py-4 font-bold text-indigo-900 text-base">Résultat analytique reconstitué (depuis comptabilité générale)</td>
                                             <td className="hidden md:table-cell" />
                                             <td className="px-4 py-4 text-center text-indigo-700 font-semibold">=</td>
-                                            <td className={`px-4 py-4 text-right font-mono font-bold text-lg ${concordance.resultatCA >= 0 ? "text-indigo-700" : "text-rose-600"}`}>{formatCurrency(concordance.resultatCA)}</td>
+                                            <td className={`px-4 py-4 text-right font-mono font-bold text-lg ${concordance.resultCA >= 0 ? "text-indigo-700" : "text-rose-600"}`}>{formatCurrency(concordance.resultCA)}</td>
                                         </tr>
                                         {!noData && (
                                             <tr className="bg-emerald-50">
-                                                <td colSpan={2} className="px-4 py-3 font-bold text-emerald-900 text-sm">Résultat Analytique (Coûts Partiels)</td>
+                                                <td colSpan={2} className="px-4 py-3 font-bold text-emerald-900 text-sm">Somme des résultats par produit</td>
                                                 <td className="hidden md:table-cell" />
                                                 <td />
-                                                <td className={`px-4 py-3 text-right font-mono font-bold ${resultatAnalytique >= 0 ? "text-emerald-700" : "text-rose-600"}`}>{formatCurrency(resultatAnalytique)}</td>
+                                                <td className={`px-4 py-3 text-right font-mono font-bold ${(concordance.resultatAnalytiqueProduits ?? 0) >= 0 ? "text-emerald-700" : "text-rose-600"}`}>{montant(concordance.resultatAnalytiqueProduits)}</td>
                                             </tr>
                                         )}
                                         {!noData && (
@@ -396,9 +385,9 @@ export default function EtatsReportingPage() {
                                                 <td colSpan={2} className="px-4 py-3 text-sm text-muted-foreground">Écart de concordance</td>
                                                 <td className="hidden md:table-cell" />
                                                 <td />
-                                                <td className={`px-4 py-3 text-right font-mono font-semibold ${Math.abs(concordance.resultatCA - resultatAnalytique) < 1000 ? "text-emerald-600" : "text-amber-600"}`}>
-                                                    {formatCurrency(Math.abs(concordance.resultatCA - resultatAnalytique))}
-                                                    {Math.abs(concordance.resultatCA - resultatAnalytique) < 1000 && " ✓"}
+                                                <td className={`px-4 py-3 text-right font-mono font-semibold ${concordance.concordanceOk ? "text-emerald-600" : "text-amber-600"}`}>
+                                                    {concordance.ecartVerif === undefined ? "à vérifier" : formatCurrency(Math.abs(concordance.ecartVerif))}
+                                                    {concordance.concordanceOk && " ✓"}
                                                 </td>
                                             </tr>
                                         )}
@@ -406,13 +395,13 @@ export default function EtatsReportingPage() {
                                 </table>
                             </div>
 
-                            {concordance.chargesNonInc > 0 && (
+                            {concordance.totalNonInc > 0 && (
                                 <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-center justify-between">
                                     <div>
                                         <p className="text-sm font-semibold text-amber-800">Charges non incorporables détectées sur cette période</p>
                                         <p className="text-xs text-amber-600 mt-0.5">Ces charges figurent en comptabilité générale mais sont exclues du calcul analytique.</p>
                                     </div>
-                                    <span className="text-lg font-bold text-amber-700 font-mono">{formatCurrency(concordance.chargesNonInc)}</span>
+                                    <span className="text-lg font-bold text-amber-700 font-mono">{formatCurrency(concordance.totalNonInc)}</span>
                                 </div>
                             )}
                         </>

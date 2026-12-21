@@ -203,7 +203,7 @@ export const modules: Record<ModuleKey, Module> = {
             { title: "Opérations Comptables", icon: FileClock, href: "/accounting/operations", allowedRoles: ['RESPONSABLE_COMPTABLE', 'COMPTABLE'] },
             { title: "Taxes", icon: Coins, href: "/accounting/taxes", allowedRoles: ['RESPONSABLE_COMPTABLE', 'COMPTABLE'] },
             { title: "Devises", icon: Globe, href: "/accounting/devises", allowedRoles: ['RESPONSABLE_COMPTABLE'] },
-            { title: "Fiscalité OHADA", icon: BookOpen, href: "/accounting/ohada-pack", allowedRoles: ['RESPONSABLE_COMPTABLE'] },
+            { title: "Packs comptables", icon: BookOpen, href: "/accounting/ohada-pack", allowedRoles: ['RESPONSABLE_COMPTABLE'] },
             { title: "Attribution des Rôles", icon: ShieldCheck, href: "/accounting/role-assignment", allowedRoles: ['RESPONSABLE_COMPTABLE'] },
         ],
     },

@@ -7,7 +7,7 @@ import {
   mapChargeAnalytiqueDtoToUi,
   mapChargeAnalytiqueUiToDto,
 } from '@/lib/analytique/analytique-mappers';
-import type { ChargeAnalytique } from '@/lib/analytique/mock-data';
+import type { ChargeAnalytique } from '@/lib/analytique/types';
 import { CA_CACHE_KEYS } from '@/lib/offline/cache-keys';
 import { ensureLocalId } from '@/lib/offline/ensure-local-id';
 import { fetchWithOfflineCache } from '@/lib/offline/fetch-with-cache';
@@ -125,7 +125,7 @@ export function useChargesAnalytiquesApi(periodeId?: string) {
     charges,
     loading,
     error,
-    usingMockFallback: usingCache,
+    usingCache,
     reload: load,
     saveCharge,
     removeCharge,

@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { ChargeAnalytique } from "@/lib/analytique/mock-data";
+import { ChargeAnalytique } from "@/lib/analytique/types";
 import { formatCurrency } from "@/lib/utils";
-import { Plus, Pencil, Trash2, RefreshCw, FileText, Search, TrendingUp, TrendingDown, AlertTriangle } from "lucide-react";
+import { Plus, Pencil, Trash2, RefreshCw, FileText, Search, TrendingUp, TrendingDown } from "lucide-react";
 import { ChargeAnalytiqueForm } from "@/components/analytique/charge-form-modal";
 import { useAnalytiqueCompose } from "@/hooks/use-analytique-compose";
 import { useChargesAnalytiquesApi } from "@/hooks/use-charges-analytiques-api";
@@ -11,12 +11,14 @@ import { useCentresAnalyseApi } from "@/hooks/use-centres-analyse-api";
 import { usePeriodesAnalytiquesAlignees } from "@/hooks/use-periodes-analytiques-alignees";
 import { ConfirmDialog } from "@/components/analytique/confirm-dialog";
 import { CustomPageLoader } from "@/components/ui/custom-page-loader";
+import { DataNotice } from "@/components/analytique/data-notice";
+import { reportFailure } from "@/lib/analytique/report-failure";
 
 export default function ChargesPage() {
-    const { periodes } = usePeriodesAnalytiquesAlignees();
+    const { periodes, error: periodesError } = usePeriodesAnalytiquesAlignees();
     const periodeCourante = periodes.find((p) => p.statut === "EN_COURS") ?? periodes[0];
-    const { charges, loading, saveCharge, removeCharge, error, usingMockFallback } = useChargesAnalytiquesApi(periodeCourante?.id);
-    const { centres, usingMockFallback: centresMock } = useCentresAnalyseApi();
+    const { charges, loading, saveCharge, removeCharge, error } = useChargesAnalytiquesApi(periodeCourante?.id);
+    const { centres, error: centresError } = useCentresAnalyseApi();
     const [search, setSearch] = useState("");
     const [deleteId, setDeleteId] = useState<string | null>(null);
     const [typeFilter, setTypeFilter] = useState<"all" | "DIRECTE" | "INDIRECTE">("all");
@@ -43,7 +45,7 @@ export default function ChargesPage() {
                 centres={centres}
                 onCancel={closeForm}
                 onSubmit={(data) => {
-                    void handleSave(data).then(closeForm);
+                    handleSave(data).then(closeForm).catch(reportFailure("Impossible d'enregistrer la charge."));
                 }}
             />,
         );
@@ -56,19 +58,14 @@ export default function ChargesPage() {
 
     return (
         <div className="space-y-6 animate-fade-in-up">
-            {(error || usingMockFallback || centresMock) && (
-                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                    <AlertTriangle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                    <p>{error ?? "Certaines données proviennent du mode démonstration."}</p>
-                </div>
-            )}
+            <DataNotice message={error ?? periodesError ?? centresError} />
 
             {deleteId && (
                 <ConfirmDialog
                     title="Supprimer cette charge ?"
                     onClose={() => setDeleteId(null)}
                     onConfirm={() => {
-                        void removeCharge(deleteId);
+                        removeCharge(deleteId).catch(reportFailure("Impossible de supprimer la charge."));
                         setDeleteId(null);
                     }}
                 >

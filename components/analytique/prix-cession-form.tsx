@@ -4,11 +4,9 @@ import { useState } from "react";
 import {
   PrixCessionInterne,
   MethodeCession,
-  mockCentres,
-  mockUnitesOeuvre,
   type CentreAnalyse,
   type UniteOeuvre,
-} from "@/lib/analytique/mock-data";
+} from "@/lib/analytique/types";
 import { ComposeFormShell } from "@/components/analytique/compose-form-shell";
 import { History } from "lucide-react";
 
@@ -39,19 +37,17 @@ interface PrixCessionFormProps {
   initial?: Partial<PrixCessionInterne>;
   onCancel: () => void;
   onSubmit: (data: PrixCessionInterne) => void;
-  centres?: CentreAnalyse[];
-  unites?: UniteOeuvre[];
+  centres: CentreAnalyse[];
+  unites: UniteOeuvre[];
 }
 
 export function PrixCessionForm({
   initial,
   onCancel,
   onSubmit,
-  centres: centresProp,
-  unites: unitesProp,
+  centres,
+  unites,
 }: PrixCessionFormProps) {
-  const centres = centresProp?.length ? centresProp : mockCentres;
-  const unites = unitesProp?.length ? unitesProp : mockUnitesOeuvre;
   const [form, setForm] = useState<Partial<PrixCessionInterne>>(() => ({
     prixUnitaire: 0,
     dateDebut: new Date().toISOString().slice(0, 10),
@@ -126,6 +122,13 @@ export function PrixCessionForm({
       submitLabel={isEdit ? "Enregistrer" : "Créer le tarif"}
       disabled={!valid}
     >
+      {(centres.filter((c) => c.actif).length < 2 || unites.length === 0) && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          Un prix de cession relie deux centres d&apos;analyse et une unité d&apos;œuvre. Créez-les d&apos;abord dans
+          « Centres d&apos;analyse » et « Unités d&apos;œuvre ».
+        </p>
+      )}
+
       <div className="grid grid-cols-2 gap-4">
         <div>
           <label className="text-sm font-medium text-slate-700">Centre cédant *</label>

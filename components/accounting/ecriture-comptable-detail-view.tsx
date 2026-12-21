@@ -5,7 +5,7 @@ import { useForm, useFieldArray } from 'react-hook-form';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Save, Trash2, Plus, ChevronsUpDown, FileText, Info, Check, Layers } from 'lucide-react';
+import { Save, Trash2, Plus, ChevronsUpDown, FileText, Info, Check } from 'lucide-react';
 import { EcritureComptableDto } from '@/src/lib2/models/EcritureComptableDto';
 import { DetailEcritureDto } from '@/src/lib2/models/DetailEcritureDto';
 import { PeriodeComptableDto } from '@/src/lib2/models/PeriodeComptableDto';
@@ -41,7 +41,6 @@ import { toast } from 'sonner';
 import { AccountAutocomplete } from './account-autocomplete';
 import { FileUpload } from '@/components/ui/file-upload';
 import { AccountingAttachmentService } from '@/src/lib2/services/AccountingAttachmentService';
-import { AnalyticalImputationDialog } from './analytical-imputation-dialog';
 
 interface EcritureComptableDetailViewProps {
     ecriture: EcritureComptableDto | null;
@@ -72,7 +71,6 @@ export const EcritureComptableDetailView: React.FC<EcritureComptableDetailViewPr
     const [isLoadingPeriodes, setIsLoadingPeriodes] = useState(true);
     const [isUploading, setIsUploading] = useState(false);
     const [uploadedFiles, setUploadedFiles] = useState<{ id: string, name: string }[]>([]);
-    const [selectedLineForAnalytic, setSelectedLineForAnalytic] = useState<number | null>(null);
 
     useEffect(() => {
         // Populate existing attachments on load if any
@@ -507,16 +505,6 @@ export const EcritureComptableDetailView: React.FC<EcritureComptableDetailViewPr
                                             {/* Action Row */}
                                             {!ecriture?.validee && (
                                                 <div className="col-span-12 flex justify-end gap-3 pt-2 mt-2 border-t border-dashed border-gray-100">
-                                                    <Button
-                                                        variant="outline"
-                                                        size="sm"
-                                                        type="button"
-                                                        onClick={() => setSelectedLineForAnalytic(index)}
-                                                        className="text-blue-700 border-blue-200 bg-blue-50 hover:bg-blue-100 font-medium transition-colors"
-                                                    >
-                                                        <Layers className="h-4 w-4 mr-2" /> Ventilation Analytique
-                                                    </Button>
-
                                                     {fields.length > 1 && (
                                                         <Button
                                                             variant="outline"
@@ -637,18 +625,6 @@ export const EcritureComptableDetailView: React.FC<EcritureComptableDetailViewPr
                 </form>
             </Form>
 
-            {/* Analytical Imputation Dialog Hook */}
-            {selectedLineForAnalytic !== null && (
-                <AnalyticalImputationDialog
-                    isOpen={selectedLineForAnalytic !== null}
-                    onClose={() => setSelectedLineForAnalytic(null)}
-                    onConfirm={(imputations) => {
-                        toast.success("Ventilation analytique enregistrée localement.");
-                        setSelectedLineForAnalytic(null);
-                    }}
-                    totalAmount={detailsEcriture[selectedLineForAnalytic]?.montantDebit || detailsEcriture[selectedLineForAnalytic]?.montantCredit || 0}
-                />
-            )}
         </div>
     );
 };

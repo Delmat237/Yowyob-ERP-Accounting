@@ -1,36 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import {
-  CentreAnalyse,
-  TypeCentre,
-  mockComptesAnalytiques,
-  mockUnitesOeuvre,
-  TypeAxe,
-} from "@/lib/analytique/mock-data";
+import { useState } from "react";
+import Link from "next/link";
+import type { CentreAnalyse, TypeCentre } from "@/lib/analytique/types";
 import { ComposeFormShell } from "@/components/analytique/compose-form-shell";
-import { formatDateDisplay } from "@/lib/utils";
-import { usePeriodesAnalytiquesAlignees } from "@/hooks/use-periodes-analytiques-alignees";
-import { useAxesAnalytiques } from "@/hooks/use-axes-analytiques";
-import {
-  getExerciceAnalytiqueOuvert,
-  getPeriodeAnalytiqueEnCours,
-  isPeriodeAnalytiqueOuverte,
-} from "@/lib/analytique/periodes-alignees";
-import { AlertCircle, Link2, Loader2 } from "lucide-react";
+import { useUnitesOeuvreApi } from "@/hooks/use-unites-oeuvre-api";
 
-const NATURE_LABELS: Record<TypeCentre, string> = {
-  CENTRE_TRAVAIL: "Travail",
-  CENTRE_RESPONSABILITE: "Responsabilité",
-  CENTRE_PROFITS: "Profits",
-  CENTRE_RENTABILITE: "Rentabilité",
-  CENTRE_AUXILIAIRE: "Auxiliaire",
-  CENTRE_PRINCIPAL: "Principal",
-};
-
-const TYPE_AXE_LABELS: Record<TypeAxe, string> = {
-  PRINCIPAL: "Principal",
-  AUXILIAIRE: "Auxiliaire",
+/** Les deux natures que le serveur distingue : la répartition va des auxiliaires vers les principaux. */
+const NATURE_LABELS: Partial<Record<TypeCentre, string>> = {
+  CENTRE_PRINCIPAL: "Principal : reçoit les coûts des produits",
+  CENTRE_AUXILIAIRE: "Auxiliaire : travaille pour les autres centres",
 };
 
 interface CentreAnalytiqueFormProps {
@@ -39,245 +18,132 @@ interface CentreAnalytiqueFormProps {
   onSubmit: (data: Partial<CentreAnalyse>) => void;
 }
 
-export function CentreAnalytiqueForm({ initial, onCancel, onSubmit }: CentreAnalytiqueFormProps) {
-  const { periodes, periodesCG, periodeCourante, exercices, loading: loadingContexte } = usePeriodesAnalytiquesAlignees();
-  const { axes, loading: loadingAxes } = useAxesAnalytiques();
-  const exerciceOuvert = useMemo(() => getExerciceAnalytiqueOuvert(exercices), [exercices]);
-  const periodeEnCours = useMemo(
-    () => periodeCourante ?? getPeriodeAnalytiqueEnCours(periodes, periodesCG),
-    [periodeCourante, periodes, periodesCG],
-  );
+const fieldClass =
+  "mt-1 w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-blue-500/20 outline-none";
 
+function SectionTitle({ children }: { children: React.ReactNode }) {
+  return (
+    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1">
+      {children}
+    </h3>
+  );
+}
+
+export function CentreAnalytiqueForm({ initial, onCancel, onSubmit }: CentreAnalytiqueFormProps) {
+  const { unites, loading: loadingUnites } = useUnitesOeuvreApi();
   const [form, setForm] = useState<Partial<CentreAnalyse>>({
     code: "",
     libelle: "",
     nature: "CENTRE_PRINCIPAL",
     uniteOeuvre: "",
-    axeId: "",
     actif: true,
     responsable: "",
-    budgetAlloue: 0,
-    typePrestation: "INTERNE",
     ...initial,
   });
 
-  useEffect(() => {
-    if (!exerciceOuvert?.id || !periodeEnCours?.id) return;
-    setForm((prev) => ({
-      ...prev,
-      exerciceId: exerciceOuvert.id,
-      periodeId: periodeEnCours.id,
-    }));
-  }, [exerciceOuvert?.id, periodeEnCours?.id]);
-
-  const comptes92 = mockComptesAnalytiques.filter((c) => c.classe === "92");
-  const contexteValide =
-    !!exerciceOuvert &&
-    !!periodeEnCours &&
-    isPeriodeAnalytiqueOuverte(periodeEnCours);
-  const valid =
-    !!form.libelle?.trim() &&
-    !!form.axeId &&
-    !!form.compteAnalytiqueId &&
-    !!form.uniteOeuvre &&
-    contexteValide &&
-    !loadingContexte &&
-    !loadingAxes;
-
-  const exerciceLabel = exerciceOuvert
-    ? `${exerciceOuvert.code ?? ""} — ${exerciceOuvert.libelle ?? exerciceOuvert.code ?? ""}`
-    : "Aucun exercice ouvert";
-  const periodeLabel = periodeEnCours
-    ? `${periodeEnCours.libelle} (${formatDateDisplay(periodeEnCours.dateDebut)} → ${formatDateDisplay(periodeEnCours.dateFin)})`
-    : "Aucune période ouverte";
-
-  const readonlyFieldClass =
-    "mt-1 w-full text-sm border border-slate-200 rounded-lg px-3 py-2 bg-slate-100 text-slate-500 cursor-not-allowed";
+  const uniteInconnue =
+    !!form.uniteOeuvre && !loadingUnites && !unites.some((uo) => uo.code === form.uniteOeuvre);
 
   return (
     <ComposeFormShell
       onCancel={onCancel}
-      onSubmit={() =>
-        onSubmit({
-          ...form,
-          exerciceId: exerciceOuvert?.id,
-          periodeId: periodeEnCours?.id,
-        })
-      }
+      onSubmit={() => onSubmit(form)}
       submitLabel={initial?.id ? "Enregistrer le centre" : "Créer le centre d'analyse"}
-      disabled={!valid}
+      disabled={!form.libelle?.trim()}
     >
       <div className="space-y-4">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1">
-          Contexte comptable (synchronisé comptabilité générale)
-        </h3>
-        <div className="flex items-start gap-2 px-3 py-2.5 bg-indigo-50 border border-indigo-100 rounded-lg text-xs text-indigo-800">
-          <Link2 className="h-4 w-4 flex-shrink-0 mt-0.5" />
-          <p>
-            L&apos;exercice et la période analytiques reprennent ceux de la comptabilité générale.
-            Ils ne se créent pas ici : ouverture et clôture se font uniquement en comptabilité générale.
-          </p>
-        </div>
-        {loadingContexte ? (
-          <div className="flex items-center gap-2 text-sm text-slate-500 py-2">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Chargement du contexte comptable…
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="text-sm font-medium text-slate-700">Exercice analytique</label>
-              <input readOnly disabled className={readonlyFieldClass} value={exerciceLabel} />
-            </div>
-            <div>
-              <label className="text-sm font-medium text-slate-700">Période analytique en cours</label>
-              <input readOnly disabled className={readonlyFieldClass} value={periodeLabel} />
-            </div>
-          </div>
-        )}
-        {!loadingContexte && !contexteValide && (
-          <div className="flex items-start gap-2 px-3 py-2.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
-            <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
-            <p>
-              Aucun exercice ou période ouverte en comptabilité générale.
-              Ouvrez un exercice et une période en comptabilité générale avant de créer un centre d&apos;analyse.
-            </p>
-          </div>
-        )}
-      </div>
-
-      <div className="space-y-4">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1">
-          Identification
-        </h3>
-        <div>
-          <label className="text-sm font-medium text-slate-700">Libellé *</label>
-          <input
-            className="mt-1 w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-blue-500/20 outline-none"
-            value={form.libelle ?? ""}
-            onChange={(e) => setForm({ ...form, libelle: e.target.value })}
-            placeholder="Ex: Centre Production"
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium text-slate-700">Axe analytique rattaché *</label>
-          <select
-            className="mt-1 w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-blue-500/20 outline-none disabled:opacity-60"
-            value={form.axeId ?? ""}
-            onChange={(e) => setForm({ ...form, axeId: e.target.value })}
-            disabled={loadingAxes}
-          >
-            <option value="">
-              {loadingAxes ? "Chargement des axes…" : "-- Sélectionner un axe analytique --"}
-            </option>
-            {axes.map((axe) => (
-              <option key={axe.id} value={axe.id}>
-                {axe.code} — {axe.libelle} ({TYPE_AXE_LABELS[axe.type]})
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="text-sm font-medium text-slate-700">Compte Analytique (Classe 92) *</label>
-          <select
-            className="mt-1 w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-blue-500/20 outline-none"
-            value={form.compteAnalytiqueId ?? ""}
-            onChange={(e) => setForm({ ...form, compteAnalytiqueId: e.target.value })}
-          >
-            <option value="">-- Sélectionner un compte 92 --</option>
-            {comptes92.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.numero} - {c.libelle}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      <div className="space-y-4">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1">
-          Organisation
-        </h3>
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="text-sm font-medium text-slate-700">Responsable</label>
+        <SectionTitle>Identification</SectionTitle>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="sm:col-span-2">
+            <label htmlFor="centre-libelle" className="text-sm font-medium text-slate-700">Libellé *</label>
             <input
-              className="mt-1 w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-blue-500/20 outline-none"
+              id="centre-libelle"
+              className={fieldClass}
+              value={form.libelle ?? ""}
+              onChange={(e) => setForm({ ...form, libelle: e.target.value })}
+              placeholder="Ex : Atelier de production"
+            />
+          </div>
+          <div>
+            <label htmlFor="centre-code" className="text-sm font-medium text-slate-700">Code</label>
+            <input
+              id="centre-code"
+              className={fieldClass}
+              value={form.code ?? ""}
+              onChange={(e) => setForm({ ...form, code: e.target.value })}
+              placeholder="Créé à partir du libellé"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-4">
+        <SectionTitle>Organisation</SectionTitle>
+        <div>
+          <label htmlFor="centre-nature" className="text-sm font-medium text-slate-700">Nature *</label>
+          <select
+            id="centre-nature"
+            className={fieldClass}
+            value={form.nature ?? "CENTRE_PRINCIPAL"}
+            onChange={(e) => setForm({ ...form, nature: e.target.value as TypeCentre })}
+          >
+            {Object.entries(NATURE_LABELS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label htmlFor="centre-responsable" className="text-sm font-medium text-slate-700">Responsable</label>
+            <input
+              id="centre-responsable"
+              className={fieldClass}
               value={form.responsable ?? ""}
               onChange={(e) => setForm({ ...form, responsable: e.target.value })}
               placeholder="Nom du responsable"
             />
           </div>
           <div>
-            <label className="text-sm font-medium text-slate-700">Nature *</label>
-            <select
-              className="mt-1 w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-blue-500/20 outline-none"
-              value={form.nature ?? "CENTRE_PRINCIPAL"}
-              onChange={(e) => setForm({ ...form, nature: e.target.value as TypeCentre })}
-            >
-              {Object.entries(NATURE_LABELS).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="text-sm font-medium text-slate-700">Type de prestation</label>
-            <select
-              className="mt-1 w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-blue-500/20 outline-none"
-              value={form.typePrestation ?? "INTERNE"}
-              onChange={(e) => setForm({ ...form, typePrestation: e.target.value as CentreAnalyse["typePrestation"] })}
-            >
-              <option value="INTERNE">Interne</option>
-              <option value="EXTERNE">Externe</option>
-            </select>
-          </div>
-          <div>
-            <label className="text-sm font-medium text-slate-700">Budget alloué (FCFA)</label>
+            <label htmlFor="centre-budget" className="text-sm font-medium text-slate-700">Budget annuel (FCFA)</label>
             <input
+              id="centre-budget"
               type="number"
-              className="mt-1 w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-blue-500/20 outline-none"
-              value={form.budgetAlloue ?? 0}
-              onChange={(e) => setForm({ ...form, budgetAlloue: Number(e.target.value) })}
+              min={0}
+              className={fieldClass}
+              value={form.budgetAlloue ?? ""}
+              onChange={(e) =>
+                setForm({ ...form, budgetAlloue: e.target.value ? Number(e.target.value) : undefined })
+              }
             />
           </div>
         </div>
-      </div>
-
-      <div className="space-y-4">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1">
-          Unité et assiette
-        </h3>
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="text-sm font-medium text-slate-700">Unité d&apos;œuvre *</label>
-            <select
-              className="mt-1 w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-blue-500/20 outline-none"
-              value={form.uniteOeuvre ?? ""}
-              onChange={(e) => setForm({ ...form, uniteOeuvre: e.target.value })}
-            >
-              <option value="" disabled>
-                -- Sélectionner une unité --
+        <div>
+          <label htmlFor="centre-unite" className="text-sm font-medium text-slate-700">Unité d&apos;œuvre</label>
+          <select
+            id="centre-unite"
+            className={fieldClass}
+            value={form.uniteOeuvre ?? ""}
+            onChange={(e) => setForm({ ...form, uniteOeuvre: e.target.value })}
+          >
+            <option value="">{loadingUnites ? "Chargement…" : "Aucune pour l'instant"}</option>
+            {uniteInconnue && <option value={form.uniteOeuvre}>{form.uniteOeuvre}</option>}
+            {unites.map((uo) => (
+              <option key={uo.id} value={uo.code}>
+                {uo.libelle} ({uo.uniteMesure})
               </option>
-              {mockUnitesOeuvre.map((uo) => (
-                <option key={uo.id} value={uo.id}>
-                  {uo.libelle} ({uo.uniteMesure})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="text-sm font-medium text-slate-700">Assiette de frais</label>
-            <input
-              className="mt-1 w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-blue-500/20 outline-none"
-              value={form.assietteFrais ?? ""}
-              onChange={(e) => setForm({ ...form, assietteFrais: e.target.value })}
-              placeholder="Ex: Montant comptabilité générale"
-            />
-          </div>
+            ))}
+          </select>
+          {!loadingUnites && unites.length === 0 && (
+            <p className="mt-1 text-xs text-slate-500">
+              Vous pourrez la choisir plus tard, après l&apos;avoir créée dans{" "}
+              <Link href="/analytique/unites-oeuvre" onClick={onCancel} className="text-blue-700 underline">
+                Unités d&apos;œuvre
+              </Link>
+              .
+            </p>
+          )}
         </div>
       </div>
 
@@ -290,12 +156,9 @@ export function CentreAnalytiqueForm({ initial, onCancel, onSubmit }: CentreAnal
           className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
         />
         <label htmlFor="centre-actif" className="text-sm font-medium text-slate-700">
-          Ce centre est actuellement actif
+          Ce centre est actif
         </label>
       </div>
     </ComposeFormShell>
   );
 }
-
-/** @deprecated Utiliser CentreAnalytiqueForm dans useAnalytiqueCompose */
-export const CentreFormModal = CentreAnalytiqueForm;

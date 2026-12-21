@@ -1,93 +1,76 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
-import { LocalizationGallery } from '@/components/accounting/localization-gallery';
-import { LocalizationPackDetails } from '@/components/accounting/localization-pack-details';
-import { toast } from 'sonner';
-import { Globe, ShieldCheck } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { useCallback, useEffect, useState } from "react";
+import { ChevronRight, Loader2 } from "lucide-react";
+import { AccountingPackPanel } from "@/components/accounting/accounting-pack-panel";
+import { DataNotice } from "@/components/analytique/data-notice";
+import { apiErrorMessage } from "@/lib/analytique/api-error";
+import { AccountingPackService, type AccountingPack } from "@/src/lib2/services/AccountingPackService";
 
-export default function FiscalLocalizationPage() {
-    const [selectedPackId, setSelectedPackId] = useState<string | null>(null);
-    const [isInstalling, setIsInstalling] = useState(false);
-    const [installedPackId, setInstalledPackId] = useState<string | null>(null);
+export default function AccountingPacksPage() {
+    const [packs, setPacks] = useState<AccountingPack[] | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [selected, setSelected] = useState<AccountingPack | null>(null);
 
-    useEffect(() => {
-        if (typeof window !== 'undefined') {
-            const saved = localStorage.getItem('installed_localization_id');
-            if (saved) setInstalledPackId(saved);
+    const load = useCallback(async () => {
+        setError(null);
+        try {
+            const response = await AccountingPackService.listPacks();
+            setPacks(response?.data ?? []);
+        } catch (e) {
+            setError(apiErrorMessage(e, "Impossible de charger les packs comptables."));
         }
     }, []);
 
-    const handleInstall = async (data: { packId: string, method: 'fusion' | 'ecrasement', selections: any }) => {
-        setIsInstalling(true);
-        // Simule un délai d'installation complexe
-        await new Promise((resolve) => setTimeout(resolve, 3000));
-
-        localStorage.setItem('installed_localization_id', data.packId);
-        setInstalledPackId(data.packId);
-        setIsInstalling(false);
-        setSelectedPackId(null);
-
-        const selectionCount = Object.values(data.selections).filter(Boolean).length;
-
-        toast.success(`Pack ${data.packId.toUpperCase()} ${data.method === 'fusion' ? 'fusionné' : 'installé'} !`, {
-            description: `${selectionCount} composants ont été ${data.method === 'fusion' ? 'intégrés à' : 'appliqués sur'} votre comptabilité.`,
-            duration: 6000,
-        });
-    };
+    useEffect(() => {
+        void load();
+    }, [load]);
 
     return (
-        <div className="min-h-screen flex flex-col p-4 bg-gray-100/30">
-            <div className="w-full max-w-7xl mx-auto space-y-6">
-                {/* Header Section */}
-                <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-white p-6 rounded-2xl border border-gray-100 shadow-sm gap-4">
-                    <div className="flex items-start gap-4">
-                        <div className="p-3 bg-indigo-600 rounded-xl text-white shadow-lg shadow-indigo-100">
-                            <Globe className="h-6 w-6" />
-                        </div>
-                        <div className="space-y-1">
-                            <h2 className="text-2xl font-black text-gray-900 tracking-tight">Fiscalité & Localisation</h2>
-                            <p className="text-sm text-gray-500 font-medium">
-                                Adaptez votre ERP aux normes légales et fiscales de votre pays.
-                            </p>
-                        </div>
+        <div className="mx-auto w-full max-w-4xl space-y-6 p-4">
+            <header>
+                <h1 className="text-2xl font-bold text-gray-900">Packs comptables</h1>
+                <p className="mt-1 text-sm text-gray-600">
+                    Un pack installe en une fois tout ce que demande un référentiel : plan de comptes, journaux, exercice,
+                    périodes et opérations types.
+                </p>
+            </header>
+
+            <div className="rounded-2xl border border-gray-200 bg-white p-6">
+                {selected ? (
+                    <AccountingPackPanel pack={selected} onBack={() => setSelected(null)} />
+                ) : error ? (
+                    <DataNotice message={error}>
+                        <button onClick={() => void load()} className="ml-2 font-semibold underline">Réessayer</button>
+                    </DataNotice>
+                ) : !packs ? (
+                    <div className="flex items-center gap-2 py-12 text-sm text-gray-500">
+                        <Loader2 className="h-4 w-4 animate-spin" /> Chargement des packs…
                     </div>
-
-                    {installedPackId && (
-                        <div className="flex items-center gap-3 px-4 py-2 bg-green-50 border border-green-100 rounded-full">
-                            <ShieldCheck className="h-4 w-4 text-green-600" />
-                            <div className="flex flex-col">
-                                <span className="text-[10px] uppercase font-bold text-green-600 leading-none">Système Actif</span>
-                                <span className="text-xs font-bold text-green-900">{installedPackId.toUpperCase()} SYSCOA</span>
-                            </div>
-                        </div>
-                    )}
-                </div>
-
-                {/* Main Content Area */}
-                <div className="bg-white p-8 rounded-2xl border border-gray-100 shadow-sm min-h-[600px] transition-all">
-                    {!selectedPackId ? (
-                        <div className="space-y-8">
-                            <div className="space-y-1">
-                                <h3 className="text-lg font-bold text-gray-800">Galerie des Packs Disponibles</h3>
-                                <p className="text-sm text-gray-400">Sélectionnez un pack pour consulter ses détails et l'installer.</p>
-                            </div>
-                            <LocalizationGallery
-                                onSelectPack={(id) => setSelectedPackId(id)}
-                                installedPackId={installedPackId}
-                            />
-                        </div>
-                    ) : (
-                        <LocalizationPackDetails
-                            packId={selectedPackId}
-                            onBack={() => setSelectedPackId(null)}
-                            onInstall={handleInstall}
-                            isInstalling={isInstalling}
-                            currentLocalization={installedPackId}
-                        />
-                    )}
-                </div>
+                ) : (
+                    <ul className="divide-y divide-gray-100">
+                        {packs.map((pack) => (
+                            <li key={pack.code}>
+                                <button
+                                    onClick={() => setSelected(pack)}
+                                    disabled={!pack.available}
+                                    className="flex w-full items-center gap-4 rounded-lg px-3 py-4 text-left enabled:hover:bg-gray-50 disabled:cursor-not-allowed"
+                                >
+                                    <span className="flex-1">
+                                        <span className={pack.available ? "font-semibold text-gray-900" : "font-semibold text-gray-500"}>
+                                            {pack.name}
+                                        </span>
+                                        <span className="block text-sm text-gray-500">{pack.zone}</span>
+                                        <span className="mt-1 block text-sm text-gray-600">{pack.description}</span>
+                                    </span>
+                                    {pack.available
+                                        ? <ChevronRight className="h-5 w-5 shrink-0 text-gray-400" />
+                                        : <span className="shrink-0 text-sm text-gray-500">Bientôt disponible</span>}
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                )}
             </div>
         </div>
     );

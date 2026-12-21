@@ -1,6 +1,5 @@
 import { fetchWithOfflineCache } from "@/lib/offline/fetch-with-cache";
 import { CG_CACHE_KEYS, CA_CACHE_KEYS, SETTINGS_CACHE_KEYS } from "@/lib/offline/cache-keys";
-import { hasCachedList, setCachedList } from "@/lib/offline/list-cache";
 import { getStoredToken, isTokenValid } from "@/lib/auth-session";
 import { AccountingEntriesService } from "@/src/lib2/services/AccountingEntriesService";
 import { AccountingJournalManagementService } from "@/src/lib2/services/AccountingJournalManagementService";
@@ -25,7 +24,13 @@ import { UsersService } from "@/src/lib/services/UsersService";
 import { BusinessActorsService } from "@/src/lib/services/BusinessActorsService";
 import { SystemAuditsService } from "@/src/lib/services/SystemAuditsService";
 import { AccountingSubscriptionService } from "@/src/lib2/services/AccountingSubscriptionService";
-import { getAnalytiqueConfig } from "@/lib/analytique/analytique-config-store";
+import { unwrapApiData } from "@/lib/analytique/analytique-api";
+import {
+    mapCentreDtoToUi,
+    mapChargeAnalytiqueDtoToUi,
+    mapCompteDtoToUi,
+    mapJournalDtoToUi,
+} from "@/lib/analytique/analytique-mappers";
 import { initEcrituresAnalytiquesStore } from "@/lib/analytique/ecritures-analytiques-store";
 import type { Devise } from "@/types/accounting";
 import type { DeviseDto } from "@/src/lib2/models/DeviseDto";
@@ -71,11 +76,6 @@ function mapDevises(
     });
 }
 
-async function seedIfMissing<T>(cacheKey: string, data: T): Promise<void> {
-    if (await hasCachedList(cacheKey)) return;
-    await setCachedList(cacheKey, data);
-}
-
 function canPrefetchData(): boolean {
     if (typeof window === "undefined" || !navigator.onLine) return false;
     const token = getStoredToken();
@@ -91,8 +91,8 @@ function shouldRunPrefetch(force: boolean): boolean {
 }
 
 /**
- * Pré-charge toutes les données API + mocks en IndexedDB pour navigation offline
- * sans visiter chaque page au préalable.
+ * Pré-charge les données du serveur en IndexedDB pour naviguer hors ligne sans avoir visité chaque
+ * page. Les listes analytiques sont gardées dans le format que lisent leurs écrans.
  */
 export async function prefetchAllOfflineData(force = false): Promise<void> {
     if (!canPrefetchData() || !shouldRunPrefetch(force)) return;
@@ -222,30 +222,29 @@ export async function prefetchAllOfflineData(force = false): Promise<void> {
         }),
         fetchWithOfflineCache({
             cacheKey: CA_CACHE_KEYS.JOURNAUX,
-            fetcher: () => AccountingJournauxAnalytiquesService.getAllJournaux(),
+            fetcher: async () => unwrapApiData(await AccountingJournauxAnalytiquesService.getAllJournaux(), "Données indisponibles.").map(mapJournalDtoToUi),
             emptyValue: [],
         }),
         fetchWithOfflineCache({
             cacheKey: CA_CACHE_KEYS.CENTRES,
-            fetcher: () => AccountingAnalyticsService.getAllAxes(),
+            fetcher: async () => unwrapApiData(await AccountingAnalyticsService.getAllAxes(), "Données indisponibles.").map(mapCentreDtoToUi),
             emptyValue: [],
         }),
         fetchWithOfflineCache({
             cacheKey: CA_CACHE_KEYS.CHARGES,
-            fetcher: () => AccountingChargesAnalytiquesService.getAllCharges(),
+            fetcher: async () => unwrapApiData(await AccountingChargesAnalytiquesService.getAllCharges(), "Données indisponibles.").map(mapChargeAnalytiqueDtoToUi),
             emptyValue: [],
         }),
         fetchWithOfflineCache({
             cacheKey: CA_CACHE_KEYS.COMPTES,
-            fetcher: () => AccountingComptesAnalytiquesService.getAllComptes(),
+            fetcher: async () => unwrapApiData(await AccountingComptesAnalytiquesService.getAllComptes(), "Données indisponibles.").map(mapCompteDtoToUi),
             emptyValue: [],
         }),
         fetchWithOfflineCache({
             cacheKey: CA_CACHE_KEYS.PLAN_COMPTES,
-            fetcher: () => AccountingComptesAnalytiquesService.getAllComptes(),
+            fetcher: async () => unwrapApiData(await AccountingComptesAnalytiquesService.getAllComptes(), "Données indisponibles.").map(mapCompteDtoToUi),
             emptyValue: [],
         }),
-        seedIfMissing(CA_CACHE_KEYS.CONFIG, getAnalytiqueConfig()),
         initEcrituresAnalytiquesStore(),
     ];
 

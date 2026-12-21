@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FileClock, Plus, Download, ShieldCheck, Search, AlertCircle } from "lucide-react";
+import { FileClock, Plus, Download, ShieldCheck, Search } from "lucide-react";
 import { toast } from "sonner";
 import { formatCurrency } from "@/lib/utils";
 import { useAnalytiqueCompose } from "@/hooks/use-analytique-compose";
@@ -11,19 +11,19 @@ import { useAutoRefresh, type AutoRefreshOptions } from "@/hooks/use-auto-refres
 import { useEcrituresAnalytiquesApi } from "@/hooks/use-ecritures-analytiques-api";
 import { useAnalytiqueConfigApi } from "@/hooks/use-analytique-config-api";
 import { useControleBudgetaireData } from "@/hooks/use-controle-budgetaire-data";
-import {
-    getJournalAnalytiqueById,
-    NATURES_CHARGE,
-    type EcritureAnalytique,
-} from "@/lib/analytique/ecriture-analytique";
+import type { EcritureAnalytique } from "@/lib/analytique/ecriture-analytique";
 import { formatMontantSigne } from "@/lib/analytique/ecriture-lignes";
 import { useCentresAnalyseApi } from "@/hooks/use-centres-analyse-api";
+import { useComptesAnalytiquesApi } from "@/hooks/use-comptes-analytiques-api";
+import { useJournauxAnalytiquesApi } from "@/hooks/use-journaux-analytiques-api";
 import { usePeriodesAnalytiquesAlignees } from "@/hooks/use-periodes-analytiques-alignees";
 import {
     EcritureAnalytiqueForm,
     type EcritureAnalytiqueFormData,
 } from "@/components/analytique/ecriture-analytique-form";
 import { CustomPageLoader } from "@/components/ui/custom-page-loader";
+import { DataNotice } from "@/components/analytique/data-notice";
+import { reportFailure } from "@/lib/analytique/report-failure";
 import { cn } from "@/lib/utils";
 
 const STATUT_STYLE: Record<EcritureAnalytique["statut"], string> = {
@@ -43,13 +43,14 @@ export default function EcrituresAnalytiquesPage() {
         ecritures,
         loading,
         error,
-        usingMockFallback,
         reload,
         createEcriture,
         importCg,
     } = useEcrituresAnalytiquesApi();
     const { config: analytiqueConfig } = useAnalytiqueConfigApi();
     const { centres } = useCentresAnalyseApi();
+    const { comptes } = useComptesAnalytiquesApi();
+    const { journaux } = useJournauxAnalytiquesApi();
     const { periodes } = usePeriodesAnalytiquesAlignees();
     useControleBudgetaireData();
     const [search, setSearch] = useState("");
@@ -80,24 +81,20 @@ export default function EcrituresAnalytiquesPage() {
             e.libelleOperation.toLowerCase().includes(search.toLowerCase()),
     );
 
-    const handleSaveManual = async (data: EcritureAnalytiqueFormData) => {
-        try {
-            await createEcriture({ ...data, origine: "MANUELLE" });
-            closeForm();
-            if (usingMockFallback) {
-                toast.success("Écriture enregistrée en brouillon", {
-                    description: "Validez-la depuis la section Validation des écritures analytiques.",
-                });
-            }
-        } catch {
-            toast.error("Impossible d'enregistrer l'écriture analytique");
-        }
+    const handleSaveManual = (data: EcritureAnalytiqueFormData) => {
+        createEcriture({ ...data, origine: "MANUELLE" })
+            .then(closeForm)
+            .catch(reportFailure("Impossible d'enregistrer l'écriture analytique."));
     };
 
     const openManualForm = () => {
         openForm(
             "Nouvelle écriture analytique",
-            <EcritureAnalytiqueForm onCancel={closeForm} onSubmit={handleSaveManual} />,
+            <EcritureAnalytiqueForm
+                numerosExistants={ecritures.map((e) => e.numeroPiece)}
+                onCancel={closeForm}
+                onSubmit={handleSaveManual}
+            />,
         );
     };
 
@@ -124,8 +121,8 @@ export default function EcrituresAnalytiquesPage() {
                 });
                 router.push("/analytique/ecritures/validation");
             }
-        } catch {
-            toast.error("Impossible d'importer depuis la comptabilité générale");
+        } catch (error: unknown) {
+            reportFailure("Impossible d'importer depuis la comptabilité générale.")(error);
         } finally {
             setImporting(false);
         }
@@ -137,12 +134,7 @@ export default function EcrituresAnalytiquesPage() {
 
     return (
         <div className="space-y-6 animate-fade-in-up">
-            {error && (
-                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>{error}</span>
-                </div>
-            )}
+            <DataNotice message={error} />
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                     <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
@@ -216,8 +208,8 @@ export default function EcrituresAnalytiquesPage() {
                             </tr>
                         ) : (
                             filtered.map((e) => {
-                                const journal = getJournalAnalytiqueById(e.journalId);
-                                const nature = NATURES_CHARGE.find((n) => n.id === e.natureChargeId);
+                                const journal = journaux.find((j) => j.id === e.journalId);
+                                const nature = comptes.find((c) => c.id === e.natureChargeId);
                                 const centre = centres.find((c) => c.id === e.centreDestinationId);
                                 const periode = periodes.find((p) => p.id === e.exerciceAnalytiqueId);
                                 return (
@@ -227,11 +219,11 @@ export default function EcrituresAnalytiquesPage() {
                                         <td className="px-4 py-3">
                                             <p className="font-medium">{e.libelleOperation}</p>
                                             <p className="text-[10px] text-muted-foreground">
-                                                {nature?.code} → {centre?.libelle}
+                                                {nature?.numero ?? "nature non reliée"} → {centre?.libelle ?? "centre supprimé"}
                                                 {periode ? ` · ${periode.libelle}` : ""}
                                             </p>
                                         </td>
-                                        <td className="px-4 py-3 text-xs">{journal?.code ?? e.journalId}</td>
+                                        <td className="px-4 py-3 text-xs">{journal?.code ?? "—"}</td>
                                         <td className="px-4 py-3 text-right font-mono">{formatCurrency(e.montant)}</td>
                                         <td className="px-4 py-3 text-xs">
                                             {e.lignes?.length > 1 ? (

@@ -1,107 +1,61 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { toast } from 'sonner';
+import { useCallback } from 'react';
 import { unwrapApiData } from '@/lib/analytique/analytique-api';
-import {
-  mapMethodeCalculCoutDtoToUi,
-  mapMethodeCalculCoutUiToDto,
-} from '@/lib/analytique/analytique-mappers';
-import type { MethodeCalculCoût } from '@/lib/analytique/mock-data';
-import { mockMethodesCalcul } from '@/lib/analytique/mock-data';
-import {
-  listMethodesCalculCout,
-  saveMethodesCalculCout,
-} from '@/lib/analytique/methodes-calcul-cout-store';
+import { mapMethodeCalculCoutDtoToUi, mapMethodeCalculCoutUiToDto } from '@/lib/analytique/analytique-mappers';
+import type { MethodeCalculCoût } from '@/lib/analytique/types';
+import { CA_CACHE_KEYS } from '@/lib/offline/cache-keys';
+import { useServerList } from '@/hooks/use-server-list';
 import { AccountingMethodesCalculCoutService } from '@/src/lib2/services/AccountingMethodesCalculCoutService';
 
 export function useMethodesCalculCoutApi() {
-  const [methodes, setMethodes] = useState<MethodeCalculCoût[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [usingMockFallback, setUsingMockFallback] = useState(false);
+  const { items, setItems, loading, error, usingCache, reload, save } =
+    useServerList<MethodeCalculCoût>({
+      cacheKey: CA_CACHE_KEYS.METHODES_CALCUL,
+      fetchList: async () =>
+        unwrapApiData(
+          await AccountingMethodesCalculCoutService.getAllMethodes(),
+          "Impossible de charger les méthodes de calcul.",
+        ).map(mapMethodeCalculCoutDtoToUi),
+      saveItem: async (item, isUpdate) => {
+        const dto = mapMethodeCalculCoutUiToDto(item);
+        const response = isUpdate
+          ? await AccountingMethodesCalculCoutService.updateMethode(item.id, dto)
+          : await AccountingMethodesCalculCoutService.createMethode({ ...dto, id: undefined });
+        return mapMethodeCalculCoutDtoToUi(unwrapApiData(response, "Impossible d'enregistrer la méthode de calcul."));
+      },
+      labels: {
+        loadFailure: "Impossible de charger les méthodes de calcul.",
+        saveFailure: "Impossible d'enregistrer la méthode de calcul.",
+        created: "Méthode créée",
+        updated: "Méthode mise à jour",
+      },
+    });
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    setUsingMockFallback(false);
-    try {
-      const response = await AccountingMethodesCalculCoutService.getAllMethodes();
-      const list = unwrapApiData(response, 'Impossible de charger les méthodes de calcul.').map(
-        mapMethodeCalculCoutDtoToUi,
-      );
-      setMethodes(list);
-    } catch (err: unknown) {
-      const local = listMethodesCalculCout();
-      setMethodes(local.length > 0 ? local : mockMethodesCalcul);
-      setUsingMockFallback(true);
-      setError(
-        err instanceof Error
-          ? `${err.message} — affichage des données de démonstration.`
-          : 'API indisponible — affichage des données de démonstration.',
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
+  /** Un plan n'a qu'une méthode active : le serveur archive l'ancienne, l'écran fait de même. */
   const saveMethode = useCallback(
-    async (data: MethodeCalculCoût) => {
-      if (usingMockFallback) {
-        const updated =
-          data.statut === 'ACTIF'
-            ? methodes.map((m) =>
-                m.planAnalytiqueId === data.planAnalytiqueId
-                  ? { ...m, statut: 'ARCHIVE' as const }
-                  : m,
-              )
-            : methodes;
-        const next = updated.find((m) => m.id === data.id)
-          ? updated.map((m) => (m.id === data.id ? data : m))
-          : [...updated, data];
-        saveMethodesCalculCout(next);
-        setMethodes(next);
-        toast.success(methodes.find((m) => m.id === data.id) ? 'Méthode mise à jour' : 'Méthode créée');
-        return;
+    async (item: MethodeCalculCoût) => {
+      const saved = await save(item);
+      if (saved.statut === 'ACTIF') {
+        setItems((prev) =>
+          prev.map((m) =>
+            m.planAnalytiqueId === saved.planAnalytiqueId && m.id !== saved.id
+              ? { ...m, statut: 'ARCHIVE' as const }
+              : m,
+          ),
+        );
       }
-
-      const dto = mapMethodeCalculCoutUiToDto(data);
-      const isUpdate = Boolean(dto.id);
-      const response = isUpdate
-        ? await AccountingMethodesCalculCoutService.updateMethode(dto.id!, dto)
-        : await AccountingMethodesCalculCoutService.createMethode(dto);
-      const saved = mapMethodeCalculCoutDtoToUi(
-        unwrapApiData(response, 'Impossible d\'enregistrer la méthode de calcul.'),
-      );
-      setMethodes((prev) => {
-        const archived =
-          saved.statut === 'ACTIF'
-            ? prev.map((m) =>
-                m.planAnalytiqueId === saved.planAnalytiqueId && m.id !== saved.id
-                  ? { ...m, statut: 'ARCHIVE' as const }
-                  : m,
-              )
-            : prev;
-        return isUpdate
-          ? archived.map((m) => (m.id === saved.id ? saved : m))
-          : [...archived, saved];
-      });
-      toast.success(isUpdate ? 'Méthode mise à jour' : 'Méthode créée');
+      return saved;
     },
-    [usingMockFallback, methodes],
+    [save, setItems],
   );
 
   return {
-    methodes,
+    methodes: items,
     loading,
     error,
-    usingMockFallback,
-    reload: load,
+    usingCache,
+    reload,
     saveMethode,
-    setMethodes,
   };
 }

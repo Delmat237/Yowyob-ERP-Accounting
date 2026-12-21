@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { RegleValorisationStock, MethodeValorisation } from "@/lib/analytique/mock-data";
+import { RegleValorisationStock, MethodeValorisation } from "@/lib/analytique/types";
 import { ComposeFormShell } from "@/components/analytique/compose-form-shell";
 
 const METHODES: MethodeValorisation[] = ["CUMP_PERIODE", "CUMP_ENTREE", "FIFO", "LIFO"];

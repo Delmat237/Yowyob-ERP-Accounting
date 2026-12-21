@@ -1,28 +1,87 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { formatCurrency } from "@/lib/utils";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Cell, ReferenceLine } from "recharts";
 import { ChartContainer } from "@/components/ui/chart-container";
-import { ClipboardCheck, TrendingDown, TrendingUp, AlertTriangle } from "lucide-react";
+import { ClipboardCheck, TrendingDown, TrendingUp } from "lucide-react";
 import { useCoutsPreetablisApi } from "@/hooks/use-couts-pretablis-api";
 import { usePeriodesAnalytiquesAlignees } from "@/hooks/use-periodes-analytiques-alignees";
 import { CustomPageLoader } from "@/components/ui/custom-page-loader";
+import { DataNotice } from "@/components/analytique/data-notice";
+import { usePeriodeSelectionnee } from "@/hooks/use-periode-selectionnee";
 
 export default function CoutsPreetablisPage() {
     const { periodes } = usePeriodesAnalytiquesAlignees();
-    const periodeCourante = periodes.find((p) => p.statut === "EN_COURS") ?? periodes[0];
-    const { ecarts, loading, error, usingMockFallback } = useCoutsPreetablisApi(periodeCourante?.id);
+    const { periodeId, setPeriodeId } = usePeriodeSelectionnee(periodes);
+    const { ecarts, loading, error } = useCoutsPreetablisApi(periodeId || undefined);
     const [selectedProd, setSelectedProd] = useState<string>("");
 
-    const selectedId = selectedProd || ecarts[0]?.id || "";
-    const data = ecarts.find((e) => e.id === selectedId);
+    const data = ecarts.find((e) => e.id === selectedProd) ?? ecarts[0];
 
-    if (loading) return <CustomPageLoader />;
+    if (loading && ecarts.length === 0) return <CustomPageLoader />;
+
+    const entete = (
+        <>
+            <DataNotice message={error} />
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                    <h1 className="text-2xl font-bold">Coûts Préétablis et Écarts</h1>
+                    <p className="text-sm text-muted-foreground mt-0.5">Compare le coût prévu de chaque produit à son coût réel</p>
+                </div>
+                <select
+                    aria-label="Période"
+                    className="text-sm border border-border rounded-xl px-3 py-2 bg-card"
+                    value={periodeId}
+                    onChange={(e) => setPeriodeId(e.target.value)}
+                >
+                    {periodes.map((p) => (
+                        <option key={p.id} value={p.id}>{p.libelle}</option>
+                    ))}
+                </select>
+            </div>
+        </>
+    );
+
     if (!data) {
         return (
-            <div className="p-6 text-sm text-muted-foreground">
-                Aucune fiche de coût standard disponible pour analyser les écarts.
+            <div className="space-y-6 animate-fade-in-up">
+                {entete}
+                <div className="rounded-2xl border border-dashed border-border py-12 text-center text-sm text-muted-foreground">
+                    Aucune fiche de coût standard pour cette période.{" "}
+                    <Link href="/analytique/couts-standards" className="text-primary underline">Créer une fiche</Link>
+                </div>
+            </div>
+        );
+    }
+
+    const choixProduit = (
+        <div className="flex gap-2 flex-wrap">
+            {ecarts.map((p) => (
+                <button
+                    key={p.id}
+                    onClick={() => setSelectedProd(p.id)}
+                    className={`px-4 py-2 rounded-xl text-sm font-medium border transition-colors ${data.id === p.id ? "bg-primary text-primary-foreground border-primary" : "bg-card border-border text-muted-foreground hover:bg-secondary"}`}
+                >
+                    {p.produitLibelle}
+                </button>
+            ))}
+        </div>
+    );
+
+    if (data.manquants.length > 0) {
+        return (
+            <div className="space-y-6 animate-fade-in-up">
+                {entete}
+                {choixProduit}
+                <div className="rounded-2xl border border-dashed border-border p-8 text-center text-sm">
+                    <p className="font-semibold">Il manque {data.manquants.join(", ")} pour calculer les écarts.</p>
+                    <p className="mt-2 text-muted-foreground">
+                        Saisissez-le pour le produit <strong>{data.produitCode}</strong> dans{" "}
+                        <Link href="/analytique/couts-complets" className="text-primary underline">Coûts complets</Link>.
+                    </p>
+                </div>
             </div>
         );
     }
@@ -43,36 +102,14 @@ export default function CoutsPreetablisPage() {
 
     return (
         <div className="space-y-6 animate-fade-in-up">
-            {usingMockFallback && error && (
-                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                    <AlertTriangle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                    <p>{error}</p>
-                </div>
-            )}
-
-            <div>
-                <h1 className="text-2xl font-bold">Coûts Préétablis et Écarts</h1>
-                <p className="text-sm text-muted-foreground mt-0.5">Fiches de coûts standards et analyse des écarts budgétaires (Axe 4)</p>
-            </div>
-
-            <div className="flex gap-2 flex-wrap">
-                {ecarts.map((p) => (
-                    <button
-                        key={p.id}
-                        onClick={() => setSelectedProd(p.id)}
-                        className={`px-4 py-2 rounded-xl text-sm font-medium border transition-colors ${selectedId === p.id ? "bg-primary text-primary-foreground border-primary" : "bg-card border-border text-muted-foreground hover:bg-secondary"
-                            }`}
-                    >
-                        {p.produitLibelle}
-                    </button>
-                ))}
-            </div>
+            {entete}
+            {choixProduit}
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {[
                     { label: "Coût de Production Préétabli", val: totalCPreetabli, icon: ClipboardCheck, color: "bg-indigo-100 text-indigo-600" },
                     { label: "Coût de Production Réel", val: totalCReel, icon: ClipboardCheck, color: "bg-cyan-100 text-cyan-600" },
-                    { label: "Écart Global", val: Math.abs(ecartGlobal), icon: ecartGlobal > 0 ? TrendingUp : TrendingDown, color: ecartGlobal > 0 ? "bg-rose-100 text-rose-600" : "bg-emerald-100 text-emerald-600", desc: ecartGlobal > 0 ? "Défavorable (Dépassement)" : "Favorable (Économie)" },
+                    { label: "Écart Global", val: Math.abs(ecartGlobal), icon: ecartGlobal > 0 ? TrendingUp : TrendingDown, color: ecartGlobal > 0 ? "bg-rose-100 text-rose-600" : "bg-emerald-100 text-emerald-600", desc: ecartGlobal === 0 ? "Aucun écart" : ecartGlobal > 0 ? "Défavorable (dépassement)" : "Favorable (économie)" },
                 ].map((c) => (
                     <div key={c.label} className="bg-card rounded-2xl border border-border p-5 shadow-sm">
                         <div className="flex items-start justify-between mb-2">

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import {
@@ -26,56 +26,11 @@ import {
     Scale,
     X,
 } from 'lucide-react';
+import { DataNotice } from '@/components/analytique/data-notice';
+import { useCentresAnalyseApi } from '@/hooks/use-centres-analyse-api';
+import { useComptesAnalytiquesApi } from '@/hooks/use-comptes-analytiques-api';
+import { useEcrituresAnalytiquesApi } from '@/hooks/use-ecritures-analytiques-api';
 import { useNationalCurrency } from '@/hooks/use-national-currency';
-
-// ─── Mock data ────────────────────────────────────────────────────────────────
-
-const MOCK_ENTRIES = [
-    {
-        id: 'e1',
-        date: '2026-01-15',
-        libelle: 'Facture Fournisseur',
-        compteGeneral: '401',
-        debit: 500000,
-        credit: 0,
-        solde: 500000,
-        axeId: 'axe1',
-        compteAnalytiqueId: 'ca1',
-    },
-    {
-        id: 'e2',
-        date: '2026-02-03',
-        libelle: 'Paiement Client',
-        compteGeneral: '411',
-        debit: 0,
-        credit: 300000,
-        solde: 200000,
-        axeId: 'axe2',
-        compteAnalytiqueId: 'ca2',
-    },
-    {
-        id: 'e3',
-        date: '2026-03-10',
-        libelle: 'Salaire',
-        compteGeneral: '641',
-        debit: 200000,
-        credit: 0,
-        solde: 400000,
-        axeId: 'axe1',
-        compteAnalytiqueId: 'ca3',
-    },
-];
-
-const MOCK_AXES = [
-    { id: 'axe1', libelle: 'Projet Alpha' },
-    { id: 'axe2', libelle: 'Projet Beta' },
-];
-
-const MOCK_COMPTES_ANALYTIQUES = [
-    { id: 'ca1', libelle: 'Développement' },
-    { id: 'ca2', libelle: 'Marketing' },
-    { id: 'ca3', libelle: 'Ressources Humaines' },
-];
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -89,25 +44,48 @@ export function AnalyticalLedgerView() {
     const { nationalCurrency } = useNationalCurrency();
     const currencyCode = nationalCurrency?.code ?? 'XAF';
 
-    const [axeFilter, setAxeFilter] = useState<string>('');
+    const { ecritures, loading, error } = useEcrituresAnalytiquesApi();
+    const { centres } = useCentresAnalyseApi();
+    const { comptes } = useComptesAnalytiquesApi();
+
+    const [centreFilter, setCentreFilter] = useState<string>('');
     const [compteFilter, setCompteFilter] = useState<string>('');
     const [dateFrom, setDateFrom] = useState<string>('');
     const [dateTo, setDateTo] = useState<string>('');
 
-    const filtered = MOCK_ENTRIES.filter((e) => {
-        const matchAxe = axeFilter ? e.axeId === axeFilter : true;
-        const matchCompte = compteFilter ? e.compteAnalytiqueId === compteFilter : true;
-        const matchFrom = dateFrom ? new Date(e.date) >= new Date(dateFrom) : true;
-        const matchTo = dateTo ? new Date(e.date) <= new Date(dateTo) : true;
-        return matchAxe && matchCompte && matchFrom && matchTo;
-    });
+    /** Une ligne par imputation validée, de la plus ancienne à la plus récente, avec solde progressif. */
+    const filtered = useMemo(() => {
+        let solde = 0;
+        return ecritures
+            .filter((e) => e.statut === 'VALIDEE')
+            .filter((e) => !compteFilter || e.natureChargeId === compteFilter)
+            .filter((e) => (!dateFrom || e.dateEffet >= dateFrom) && (!dateTo || e.dateEffet <= dateTo))
+            .sort((a, b) => a.dateEffet.localeCompare(b.dateEffet) || a.numeroPiece.localeCompare(b.numeroPiece))
+            .flatMap((e) => e.lignes.map((ligne, index) => ({ e, ligne, id: `${e.id}-${index}` })))
+            .filter(({ ligne }) => !centreFilter || ligne.centreId === centreFilter)
+            .map(({ e, ligne, id }) => {
+                solde += ligne.montant;
+                const compte = comptes.find((c) => c.id === e.natureChargeId);
+                return {
+                    id,
+                    date: e.dateEffet,
+                    libelle: ligne.libelle || e.libelleOperation,
+                    compteGeneral: compte?.compteCGMiroir ?? '—',
+                    centre: centres.find((c) => c.id === ligne.centreId)?.libelle ?? '—',
+                    compteAnalytique: compte ? `${compte.numero} ${compte.libelle}` : '—',
+                    debit: Math.max(0, ligne.montant),
+                    credit: Math.max(0, -ligne.montant),
+                    solde,
+                };
+            });
+    }, [ecritures, centres, comptes, centreFilter, compteFilter, dateFrom, dateTo]);
 
     const totalDebit = filtered.reduce((s, e) => s + e.debit, 0);
     const totalCredit = filtered.reduce((s, e) => s + e.credit, 0);
     const soldeNet = totalDebit - totalCredit;
 
     function handleReset() {
-        setAxeFilter('');
+        setCentreFilter('');
         setCompteFilter('');
         setDateFrom('');
         setDateTo('');
@@ -115,20 +93,21 @@ export function AnalyticalLedgerView() {
 
     return (
         <div className="space-y-5">
+            <DataNotice message={error} />
             {/* ── Filter bar ─────────────────────────────────────────────── */}
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                    {/* Axe Analytique */}
+                    {/* Centre d'analyse */}
                     <div className="space-y-1.5">
                         <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                            Axe Analytique
+                            Centre d&apos;analyse
                         </label>
-                        <Select value={axeFilter} onValueChange={setAxeFilter}>
+                        <Select value={centreFilter} onValueChange={setCentreFilter}>
                             <SelectTrigger className="border-slate-200 bg-slate-50/60 h-9 text-sm">
-                                <SelectValue placeholder="Tous les axes" />
+                                <SelectValue placeholder="Tous les centres" />
                             </SelectTrigger>
                             <SelectContent>
-                                {MOCK_AXES.map((a) => (
+                                {centres.map((a) => (
                                     <SelectItem key={a.id} value={a.id}>
                                         {a.libelle}
                                     </SelectItem>
@@ -147,9 +126,9 @@ export function AnalyticalLedgerView() {
                                 <SelectValue placeholder="Tous les comptes" />
                             </SelectTrigger>
                             <SelectContent>
-                                {MOCK_COMPTES_ANALYTIQUES.map((c) => (
+                                {comptes.map((c) => (
                                     <SelectItem key={c.id} value={c.id}>
-                                        {c.libelle}
+                                        {c.numero} {c.libelle}
                                     </SelectItem>
                                 ))}
                             </SelectContent>
@@ -286,7 +265,7 @@ export function AnalyticalLedgerView() {
                                     Compte Général
                                 </TableHead>
                                 <TableHead className="text-white text-[11px] font-bold uppercase tracking-wider px-4 py-3 whitespace-nowrap">
-                                    Axe
+                                    Centre
                                 </TableHead>
                                 <TableHead className="text-white text-[11px] font-bold uppercase tracking-wider px-4 py-3 whitespace-nowrap">
                                     Compte Analytique
@@ -310,7 +289,11 @@ export function AnalyticalLedgerView() {
                                         <div className="flex flex-col items-center gap-3 text-slate-400">
                                             <BookOpen className="h-10 w-10 opacity-30" />
                                             <p className="text-sm font-medium">
-                                                Aucune écriture ne correspond aux filtres
+                                                {loading
+                                                    ? 'Chargement des écritures…'
+                                                    : centreFilter || compteFilter || dateFrom || dateTo
+                                                      ? 'Aucune écriture ne correspond aux filtres'
+                                                      : 'Aucune écriture analytique validée pour le moment'}
                                             </p>
                                         </div>
                                     </TableCell>
@@ -333,12 +316,10 @@ export function AnalyticalLedgerView() {
                                                 {e.compteGeneral}
                                             </TableCell>
                                             <TableCell className="px-4 py-2.5 text-sm text-slate-700">
-                                                {MOCK_AXES.find((a) => a.id === e.axeId)?.libelle ?? '—'}
+                                                {e.centre}
                                             </TableCell>
                                             <TableCell className="px-4 py-2.5 text-sm text-slate-700">
-                                                {MOCK_COMPTES_ANALYTIQUES.find(
-                                                    (c) => c.id === e.compteAnalytiqueId
-                                                )?.libelle ?? '—'}
+                                                {e.compteAnalytique}
                                             </TableCell>
                                             <TableCell className="px-4 py-2.5 text-right font-mono text-sm text-emerald-600 font-semibold whitespace-nowrap">
                                                 {e.debit > 0 ? fmt(e.debit) : '—'}
@@ -365,7 +346,7 @@ export function AnalyticalLedgerView() {
                 {filtered.length > 0 && (
                     <div className="bg-slate-900 px-4 py-3 flex items-center justify-between gap-4 flex-wrap">
                         <span className="text-xs text-slate-400">
-                            {filtered.length} écriture{filtered.length > 1 ? 's' : ''} affichée
+                            {filtered.length} ligne{filtered.length > 1 ? 's' : ''} affichée
                             {filtered.length > 1 ? 's' : ''}
                         </span>
                         <div className="flex items-center gap-6 text-xs font-mono font-black text-white">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChargeAnalytique, CentreAnalyse } from "@/lib/analytique/mock-data";
+import { ChargeAnalytique, CentreAnalyse } from "@/lib/analytique/types";
 import { ComposeFormShell } from "@/components/analytique/compose-form-shell";
 
 interface ChargeAnalytiqueFormProps {

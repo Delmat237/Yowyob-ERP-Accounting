@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "test:offline": "node --experimental-strip-types --test lib/offline/__tests__/*.test.ts",
     "test:legal": "node --experimental-strip-types --test lib/__tests__/*.test.ts",
+    "test:analytique": "node --experimental-strip-types --import ./lib/analytique/__tests__/alias-loader.mjs --test lib/analytique/__tests__/*.test.ts",
     "json-server": "json-server --watch db.json --port 3001"
   },
   "dependencies": {

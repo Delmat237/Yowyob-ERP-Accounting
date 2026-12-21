@@ -1,41 +1,34 @@
-import type { ConcordanceResult } from '@/lib/analytique/concordance-calculs';
-import type { LigneConcordance } from '@/lib/analytique/mock-data';
+import { verifierConcordance, type ConcordanceResult } from '@/lib/analytique/concordance-calculs';
 import type { ConcordanceCalculDto } from '@/src/lib2/models/ConcordanceCalculDto';
 
-/** Fusionne le calcul serveur avec les totaux CG/produits côté client. */
+/**
+ * Totaux de comptabilité générale et retraitements calculés par le serveur ; seul le résultat par
+ * produit vient des coûts affichés à l'écran.
+ */
 export function mergeConcordanceApiWithLocal(
   local: ConcordanceResult,
   api: ConcordanceCalculDto | null,
-  lignes: LigneConcordance[],
 ): ConcordanceResult {
-  if (!api) {
-    return local;
-  }
+  if (!api) return local;
 
-  const resultCG = local.resultCG;
-  const sommeDiff = api.sommeDiff ?? local.sommeDiff;
-  const totalAnalytiqueEcritures =
-    api.totalAnalytiqueEcritures ?? local.totalAnalytiqueEcritures;
-  const referenceAnalytique =
-    totalAnalytiqueEcritures > 0
-      ? totalAnalytiqueEcritures
-      : local.resultatAnalytiqueProduits;
+  const resultCG = Number(api.resultCG ?? 0);
+  const sommeDiff = Number(api.sommeDiff ?? local.sommeDiff);
   const resultCA = resultCG + sommeDiff;
-  const ecartVerif = resultCA - referenceAnalytique;
 
   return {
     periodeCG: local.periodeCG,
     resultCG,
-    totalChargesCG: local.totalChargesCG,
-    totalProduitsCG: local.totalProduitsCG,
-    totalNonInc: api.totalNonInc ?? local.totalNonInc,
-    totalIncorporable: api.totalIncorporable ?? local.totalIncorporable,
-    totalAnalytiqueEcritures,
+    totalChargesCG: Number(api.totalChargesCG ?? 0),
+    totalProduitsCG: Number(api.totalProduitsCG ?? 0),
+    totalNonInc: Number(api.totalNonInc ?? local.totalNonInc),
+    totalIncorporable: Number(api.totalIncorporable ?? local.totalIncorporable),
+    totalAnalytiqueEcritures: Number(
+      api.totalAnalytiqueEcritures ?? local.totalAnalytiqueEcritures,
+    ),
     sommeDiff,
     resultCA,
     resultatAnalytiqueProduits: local.resultatAnalytiqueProduits,
-    ecartVerif,
-    concordanceOk: Math.abs(ecartVerif) < 1000,
+    ...verifierConcordance(resultCA, local.resultatAnalytiqueProduits),
   };
 }
 

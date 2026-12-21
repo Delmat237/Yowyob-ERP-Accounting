@@ -1,7 +1,7 @@
 import type { EcritureAnalytique } from '@/lib/analytique/ecriture-analytique';
 import {
-  computeConsommeCentreNature,
-  findBudgetAnalytique,
+  computeConsommeEnveloppe,
+  findEnveloppeBudget,
 } from '@/lib/analytique/analytique-aggregations';
 import type { BudgetDto } from '@/src/lib2/models/BudgetDto';
 
@@ -19,41 +19,6 @@ export interface ControleBudgetResult {
     message: string;
 }
 
-/** Budgets simulés centre × compte × exercice (en attendant l'API). */
-const MOCK_BUDGETS: Array<{
-    centreId: string;
-    natureChargeId: string;
-    exerciceId: string;
-    montantBudget: number;
-    montantConsomme: number;
-    seuilAlerte: number;
-}> = [
-    {
-        centreId: "c1",
-        natureChargeId: "605100",
-        exerciceId: "cg-ex-2026",
-        montantBudget: 800_000,
-        montantConsomme: 650_000,
-        seuilAlerte: 80,
-    },
-    {
-        centreId: "c1",
-        natureChargeId: "601000",
-        exerciceId: "cg-ex-2026",
-        montantBudget: 3_000_000,
-        montantConsomme: 2_500_000,
-        seuilAlerte: 80,
-    },
-    {
-        centreId: "c3",
-        natureChargeId: "605100",
-        exerciceId: "cg-ex-2026",
-        montantBudget: 500_000,
-        montantConsomme: 320_000,
-        seuilAlerte: 80,
-    },
-];
-
 export interface ControleBudgetContext {
     budgets: BudgetDto[];
     ecritures: EcritureAnalytique[];
@@ -65,122 +30,68 @@ export function setControleBudgetContext(ctx: ControleBudgetContext | null): voi
     cachedContext = ctx;
 }
 
-function controlerBudgetFromApiData(
-    params: {
-        centreDestinationId: string;
-        natureChargeId: string;
-        exerciceAnalytiqueId: string;
-        montantAjoute: number;
-        centreDestinationLibelle?: string;
-        exerciceLibelle?: string;
-        natureChargeLibelle?: string;
-    },
-    ctx: ControleBudgetContext,
-): ControleBudgetResult | null {
-    if (params.montantAjoute <= 0) return null;
+export interface ControleBudgetParams {
+    centreDestinationId: string;
+    natureChargeId: string;
+    /** Compte général reflété par la nature : c'est lui que les budgets désignent. */
+    compteCG?: string;
+    periodeId: string;
+    exerciceId?: string;
+    /** Périodes de l'exercice, pour cumuler un budget annuel. */
+    periodeIdsExercice: string[];
+    montantAjoute: number;
+    centreDestinationLibelle?: string;
+    periodeLibelle?: string;
+    natureChargeLibelle?: string;
+}
 
-    const budget = findBudgetAnalytique(ctx.budgets, {
+/** Compare le montant saisi au budget du centre. `null` = rien à saisir ou aucun budget défini. */
+export function controlerBudgetEcriture(
+    params: ControleBudgetParams,
+    context?: ControleBudgetContext,
+): ControleBudgetResult | null {
+    const ctx = context ?? cachedContext;
+    if (!ctx || params.montantAjoute <= 0) return null;
+
+    const enveloppe = findEnveloppeBudget(ctx.budgets, {
         centreId: params.centreDestinationId,
-        natureChargeId: params.natureChargeId,
-        exerciceId: params.exerciceAnalytiqueId,
+        compteCG: params.compteCG,
+        periodeId: params.periodeId,
+        exerciceId: params.exerciceId,
+    });
+    if (!enveloppe) return null;
+
+    const { budget, montantAlloue, limiteeAuCompte } = enveloppe;
+    const consommeEcritures = computeConsommeEnveloppe(ctx.ecritures, {
+        centreIds: budget.axeIds ?? [params.centreDestinationId],
+        periodeIds: budget.periodeId ? [budget.periodeId] : params.periodeIdsExercice,
+        natureChargeId: limiteeAuCompte ? params.natureChargeId : undefined,
     });
 
-    const consommeEcritures = computeConsommeCentreNature(
-        ctx.ecritures,
-        params.centreDestinationId,
-        params.natureChargeId,
-        params.exerciceAnalytiqueId,
-    );
-
-    const montantBudget = budget?.montantAlloue ?? 0;
-    const consommeActuel = Math.max(budget?.montantConsomme ?? 0, consommeEcritures);
-    const seuil = budget?.seuilAlerte ?? SEUIL_ALERTE_BUDGET_DEFAUT;
-
-    if (montantBudget <= 0) return null;
-
+    const consommeActuel = Math.max(enveloppe.montantConsomme, consommeEcritures);
+    const seuil = budget.seuilAlerte ?? SEUIL_ALERTE_BUDGET_DEFAUT;
     const consommeApres = consommeActuel + params.montantAjoute;
-    const tauxApres = (consommeApres / montantBudget) * 100;
-    const depassement = consommeApres > montantBudget;
+    const tauxApres = (consommeApres / montantAlloue) * 100;
+    const depassement = consommeApres > montantAlloue;
     const alerte = tauxApres >= seuil;
 
-    const centreLabel = params.centreDestinationLibelle ?? 'centre destination';
-    const exerciceLabel = params.exerciceLibelle ?? 'exercice';
-    const compteLabel = params.natureChargeLibelle
-        ? `${params.natureChargeId} (${params.natureChargeLibelle})`
-        : params.natureChargeId;
-
-    let message = `${centreLabel} — compte ${compteLabel}, ${exerciceLabel} : consommation après saisie ${tauxApres.toFixed(1)} % du budget (${consommeApres.toLocaleString('fr-FR')} / ${montantBudget.toLocaleString('fr-FR')} XAF).`;
-
-    if (depassement) {
-        message = `Dépassement budgétaire — ${message}`;
-    } else if (alerte) {
-        message = `Seuil d'alerte (${seuil} %) franchi — ${message}`;
-    }
+    const centreLabel = params.centreDestinationLibelle ?? 'Centre destination';
+    const portee = [
+        limiteeAuCompte ? params.natureChargeLibelle : 'toutes natures de charge',
+        budget.periodeId ? params.periodeLibelle : "budget de l'exercice",
+    ]
+        .filter(Boolean)
+        .join(', ');
+    const detail = `${centreLabel} (${portee}) : ${tauxApres.toFixed(1)} % du budget après cette saisie (${consommeApres.toLocaleString('fr-FR')} / ${montantAlloue.toLocaleString('fr-FR')} XAF).`;
 
     return {
         alerte: alerte || depassement,
         depassement,
         tauxApres,
-        budgetAlloue: montantBudget,
+        budgetAlloue: montantAlloue,
         consommeActuel,
         consommeApres,
         seuil,
-        message,
-    };
-}
-
-export function controlerBudgetEcriture(params: {
-    centreDestinationId: string;
-    natureChargeId: string;
-    exerciceAnalytiqueId: string;
-    montantAjoute: number;
-    centreDestinationLibelle?: string;
-    exerciceLibelle?: string;
-    natureChargeLibelle?: string;
-}, context?: ControleBudgetContext): ControleBudgetResult | null {
-    const ctx = context ?? cachedContext;
-    if (ctx && (ctx.budgets.length > 0 || ctx.ecritures.length > 0)) {
-        const fromApi = controlerBudgetFromApiData(params, ctx);
-        if (fromApi) return fromApi;
-    }
-
-    const budget = MOCK_BUDGETS.find(
-        (b) =>
-            b.centreId === params.centreDestinationId &&
-            b.natureChargeId === params.natureChargeId &&
-            b.exerciceId === params.exerciceAnalytiqueId,
-    );
-
-    if (!budget || params.montantAjoute <= 0) return null;
-
-    const consommeApres = budget.montantConsomme + params.montantAjoute;
-    const tauxApres =
-        budget.montantBudget > 0 ? (consommeApres / budget.montantBudget) * 100 : 0;
-    const depassement = consommeApres > budget.montantBudget;
-    const alerte = tauxApres >= budget.seuilAlerte;
-
-    const centreLabel = params.centreDestinationLibelle ?? "centre destination";
-    const exerciceLabel = params.exerciceLibelle ?? "exercice";
-    const compteLabel = params.natureChargeLibelle
-        ? `${params.natureChargeId} (${params.natureChargeLibelle})`
-        : params.natureChargeId;
-
-    let message = `${centreLabel} — compte ${compteLabel}, ${exerciceLabel} : consommation après saisie ${tauxApres.toFixed(1)} % du budget (${consommeApres.toLocaleString("fr-FR")} / ${budget.montantBudget.toLocaleString("fr-FR")} XAF).`;
-
-    if (depassement) {
-        message = `Dépassement budgétaire — ${message}`;
-    } else if (alerte) {
-        message = `Seuil d'alerte (${budget.seuilAlerte} %) franchi — ${message}`;
-    }
-
-    return {
-        alerte: alerte || depassement,
-        depassement,
-        tauxApres,
-        budgetAlloue: budget.montantBudget,
-        consommeActuel: budget.montantConsomme,
-        consommeApres,
-        seuil: budget.seuilAlerte,
-        message,
+        message: depassement ? detail : `Seuil d'alerte de ${seuil} % atteint. ${detail}`,
     };
 }

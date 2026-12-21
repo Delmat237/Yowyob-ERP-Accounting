@@ -2,23 +2,24 @@
 
 import { useState, useEffect } from "react";
 import {
-    mockPlansAnalytiques,
     FicheCoutStandard, LigneCoutStandard, ComposanteCout,
     type CentreAnalyse,
     type PeriodeAnalytique,
     type PlanAnalytique,
-} from "@/lib/analytique/mock-data";
+} from "@/lib/analytique/types";
 import { useCentresAnalyseApi } from "@/hooks/use-centres-analyse-api";
 import { useCoutsStandardsApi } from "@/hooks/use-couts-standards-api";
 import { usePeriodesAnalytiquesAlignees } from "@/hooks/use-periodes-analytiques-alignees";
 import { formatCurrency } from "@/lib/utils";
 import {
-    Plus, Pencil, Trash2, X, AlertTriangle, Upload,
-    Copy, Lock, CheckCircle2, ChevronDown, ChevronRight, AlertCircle,
+    Plus, Pencil, Trash2, AlertTriangle,
+    Copy, Lock, CheckCircle2, ChevronDown, ChevronRight,
 } from "lucide-react";
 import { FloatingModal } from "@/components/ui/floating-modal";
 import { ConfirmDialog } from "@/components/analytique/confirm-dialog";
 import { CustomPageLoader } from "@/components/ui/custom-page-loader";
+import { DataNotice } from "@/components/analytique/data-notice";
+import { plansFromExercices } from "@/lib/analytique/plans-analytiques";
 
 const COMPOSANTE_CONFIG: Record<ComposanteCout, { label: string; color: string }> = {
     MATIERES: { label: "Matières", color: "bg-cyan-50 text-cyan-700 border-cyan-200" },
@@ -33,14 +34,15 @@ function LigneModal({
     initial?: Partial<LigneCoutStandard>;
     centres: CentreAnalyse[];
     onClose: () => void;
-    onSave: (d: LigneCoutStandard) => void;
+    onSave: (d: LigneCoutStandard) => Promise<unknown>;
 }) {
     const [form, setForm] = useState<Partial<LigneCoutStandard>>({
         composante: "MATIERES", libelle: "", quantiteStandard: 0, coutUnitaireStandard: 0, ...initial,
     });
 
     const total = (form.quantiteStandard ?? 0) * (form.coutUnitaireStandard ?? 0);
-    const valid = !!form.libelle?.trim() && (form.quantiteStandard ?? 0) > 0 && (form.coutUnitaireStandard ?? 0) > 0;
+    const valid = !!form.libelle?.trim() && (form.quantiteStandard ?? 0) > 0 && (form.coutUnitaireStandard ?? 0) > 0
+        && (form.composante !== "CHARGES_INDIRECTES" || !!form.centreId);
 
     return (
         <FloatingModal
@@ -61,8 +63,7 @@ function LigneModal({
                                 coutUnitaireStandard: form.coutUnitaireStandard!,
                                 coutStandardTotal: total,
                                 activiteNormale: form.activiteNormale,
-                            });
-                            onClose();
+                            }).then(onClose).catch(() => undefined);
                         }}
                         className="px-4 py-2 text-sm rounded-xl bg-blue-600 text-white hover:bg-blue-700 font-medium disabled:opacity-50">
                         {initial?.id ? "Enregistrer" : "Ajouter"}
@@ -147,7 +148,7 @@ function FicheModal({
     periodes: PeriodeAnalytique[];
     plans: PlanAnalytique[];
     onClose: () => void;
-    onSave: (d: FicheCoutStandard) => void;
+    onSave: (d: FicheCoutStandard) => Promise<unknown>;
 }) {
     const defaultPeriode =
         periodes.find((p) => p.statut === "OUVERT") ??
@@ -157,10 +158,10 @@ function FicheModal({
 
     const [form, setForm] = useState<Partial<FicheCoutStandard>>({
         produitCode: "", produitLibelle: "", periodeRefId: defaultPeriode?.id ?? "",
-        planAnalytiqueId: defaultPlan?.id ?? "plan-2026", lignes: [], periodeCommencee: false, ...initial,
+        planAnalytiqueId: defaultPlan?.id ?? "", lignes: [], periodeCommencee: false, ...initial,
     });
 
-    const valid = !!form.produitCode?.trim() && !!form.produitLibelle?.trim() && !!form.periodeRefId;
+    const valid = !!form.produitCode?.trim() && !!form.produitLibelle?.trim() && !!form.periodeRefId && !!form.planAnalytiqueId;
     const periodeBloquee = form.periodeCommencee;
 
     return (
@@ -178,8 +179,7 @@ function FicheModal({
                                     produitCode: form.produitCode!, produitLibelle: form.produitLibelle!,
                                     periodeRefId: form.periodeRefId!, planAnalytiqueId: form.planAnalytiqueId!,
                                     lignes: form.lignes ?? [], periodeCommencee: false,
-                                });
-                                onClose();
+                                }).then(onClose).catch(() => undefined);
                             }}
                             className="px-4 py-2 text-sm rounded-xl bg-blue-600 text-white hover:bg-blue-700 font-medium disabled:opacity-50">
                             {initial?.id ? "Enregistrer" : "Créer"}
@@ -224,7 +224,7 @@ function FicheModal({
                             </select>
                         </div>
                         <div>
-                            <label className="text-sm font-medium">Plan analytique *</label>
+                            <label className="text-sm font-medium">Plan analytique (exercice) *</label>
                             <select className="mt-1 w-full text-sm border border-border rounded-xl px-3 py-2 bg-input"
                                 value={form.planAnalytiqueId ?? ""}
                                 onChange={(e) => setForm({ ...form, planAnalytiqueId: e.target.value })}
@@ -246,7 +246,6 @@ export default function CoutsStandardsPage() {
         fiches,
         loading: fichesLoading,
         error: fichesError,
-        usingMockFallback: fichesMock,
         saveFiche: persistFiche,
         removeFiche,
     } = useCoutsStandardsApi();
@@ -254,18 +253,16 @@ export default function CoutsStandardsPage() {
         centres,
         loading: centresLoading,
         error: centresError,
-        usingMockFallback: centresMock,
     } = useCentresAnalyseApi();
     const {
         periodes,
+        exercices,
         loading: periodesLoading,
         error: periodesError,
-        usingMockFallback: periodesMock,
     } = usePeriodesAnalytiquesAlignees();
-    const plans = mockPlansAnalytiques;
+    const plans = plansFromExercices(exercices);
     const loading = centresLoading || periodesLoading || fichesLoading;
     const error = centresError ?? periodesError ?? fichesError;
-    const usingMockFallback = centresMock || periodesMock || fichesMock;
 
     const [ficheModal, setFicheModal] = useState<{ open: boolean; initial?: Partial<FicheCoutStandard> }>({ open: false });
     const [ligneModal, setLigneModal] = useState<{ open: boolean; ficheId: string; initial?: Partial<LigneCoutStandard> } | null>(null);
@@ -282,40 +279,40 @@ export default function CoutsStandardsPage() {
     const periodesDisponibles = Array.from(new Set(fiches.map((f) => f.periodeRefId)));
     const filtered = fiches.filter((f) => filterPeriode === "all" || f.periodeRefId === filterPeriode);
 
-    async function saveFiche(data: FicheCoutStandard) {
-        await persistFiche(data);
-    }
-
     async function saveLigne(ficheId: string, ligne: LigneCoutStandard) {
         const fiche = fiches.find((f) => f.id === ficheId);
         if (!fiche) return;
-        const exists = fiche.lignes.find((l) => l.id === ligne.id);
-        const updated: FicheCoutStandard = {
+        const exists = fiche.lignes.some((l) => l.id === ligne.id);
+        await persistFiche({
             ...fiche,
             lignes: exists
                 ? fiche.lignes.map((l) => (l.id === ligne.id ? ligne : l))
                 : [...fiche.lignes, ligne],
-        };
-        await persistFiche(updated);
+        });
     }
 
-    async function deleteLigne(ficheId: string, ligneId: string) {
+    function deleteLigne(ficheId: string, ligneId: string) {
         const fiche = fiches.find((f) => f.id === ficheId);
         if (!fiche) return;
-        await persistFiche({ ...fiche, lignes: fiche.lignes.filter((l) => l.id !== ligneId) });
+        persistFiche({ ...fiche, lignes: fiche.lignes.filter((l) => l.id !== ligneId) }).catch(() => undefined);
     }
 
-    async function dupliquerFiche(fiche: FicheCoutStandard) {
-        const clone: FicheCoutStandard = {
+    /** Copie la fiche vers la période ouverte suivante, ou la même s'il n'y en a pas d'autre. */
+    function dupliquerFiche(fiche: FicheCoutStandard) {
+        const origine = periodes.find((p) => p.id === fiche.periodeRefId);
+        const suivante = periodes
+            .filter((p) => p.statut !== "CLOTURE" && !!origine && p.dateDebut > origine.dateDebut)
+            .sort((a, b) => a.dateDebut.localeCompare(b.dateDebut))[0];
+        persistFiche({
             ...fiche,
             id: `fcs-${Date.now()}`,
-            produitCode: `${fiche.produitCode}-COPY`,
-            periodeRefId: periodes.find((p) => p.statut === "OUVERT")?.id ?? fiche.periodeRefId,
+            produitCode: suivante ? fiche.produitCode : `${fiche.produitCode}-COPIE`,
+            periodeRefId: suivante?.id ?? fiche.periodeRefId,
             periodeCommencee: false,
             lignes: fiche.lignes.map((l) => ({ ...l, id: `${l.id}-c` })),
-        };
-        await persistFiche(clone);
-        setExpanded(clone.id);
+        })
+            .then((saved) => setExpanded(saved.id))
+            .catch(() => undefined);
     }
 
     if (loading && periodes.length === 0 && centres.length === 0) {
@@ -324,25 +321,14 @@ export default function CoutsStandardsPage() {
 
     return (
         <div className="space-y-6 animate-fade-in-up">
-            {(error || usingMockFallback) && (
-                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>
-                        {error ??
-                            (fichesMock
-                                ? "Les fiches sont persistées localement en attendant l'API backend."
-                                : "Certaines données proviennent du mode démonstration.")}
-                        {" Les plans analytiques restent en mock en attendant l'API."}
-                    </span>
-                </div>
-            )}
+            <DataNotice message={error} />
             {ficheModal.open && (
                 <FicheModal
                     initial={ficheModal.initial}
                     periodes={periodes}
                     plans={plans}
                     onClose={() => setFicheModal({ open: false })}
-                    onSave={saveFiche}
+                    onSave={persistFiche}
                 />
             )}
             {ligneModal && (
@@ -355,17 +341,14 @@ export default function CoutsStandardsPage() {
             )}
             {deleteFicheId && (
                 <ConfirmDialog
-                    title="Archiver cette fiche ?"
+                    title="Supprimer cette fiche ?"
                     onClose={() => setDeleteFicheId(null)}
-                    confirmLabel="Archiver"
-                    confirmVariant="muted"
-                    onConfirm={async () => {
-                        if (deleteFicheId) await removeFiche(deleteFicheId);
-                        setDeleteFicheId(null);
+                    onConfirm={() => {
+                        removeFiche(deleteFicheId).then(() => setDeleteFicheId(null)).catch(() => undefined);
                     }}
                 >
                     <p className="text-sm text-muted-foreground">
-                        La suppression est impossible. La fiche sera archivée pour permettre le recalcul des écarts historiques.
+                        La fiche et ses composantes seront effacées. Les écarts de cette période ne pourront plus être calculés.
                     </p>
                 </ConfirmDialog>
             )}
@@ -379,9 +362,6 @@ export default function CoutsStandardsPage() {
                     </p>
                 </div>
                 <div className="flex items-center gap-2">
-                    <button className="flex items-center gap-2 px-3 py-2 border border-border rounded-xl text-sm font-medium hover:bg-secondary">
-                        <Upload className="h-4 w-4" /> Importer CSV
-                    </button>
                     <button onClick={() => setFicheModal({ open: true })}
                         className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-xl text-sm font-medium hover:bg-primary/90 shadow-sm">
                         <Plus className="h-4 w-4" /> Nouvelle fiche
@@ -417,7 +397,7 @@ export default function CoutsStandardsPage() {
                         return (
                             <button key={pid} onClick={() => setFilterPeriode(pid)}
                                 className={`px-3 py-2 text-sm transition-colors ${filterPeriode === pid ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-secondary"}`}>
-                                {p?.libelle ?? pid}
+                                {p?.libelle ?? "Période supprimée"}
                             </button>
                         );
                     })}
@@ -426,6 +406,11 @@ export default function CoutsStandardsPage() {
 
             {/* Fiches */}
             <div className="space-y-4">
+                {filtered.length === 0 && (
+                    <div className="rounded-2xl border border-dashed border-border py-12 text-center text-sm text-muted-foreground">
+                        Aucune fiche de coût standard. Créez-en une par produit pour comparer le prévu et le réel.
+                    </div>
+                )}
                 {filtered.map((fiche) => {
                     const isOpen = expanded === fiche.id;
                     const periode = periodes.find((p) => p.id === fiche.periodeRefId);
@@ -447,7 +432,7 @@ export default function CoutsStandardsPage() {
                                                 : <span className="flex items-center gap-1 px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full text-[10px] font-bold"><CheckCircle2 className="h-2.5 w-2.5" />Modifiable</span>}
                                         </div>
                                         <p className="text-xs text-muted-foreground mt-0.5">
-                                            Période : {periode?.libelle ?? fiche.periodeRefId} · {fiche.lignes.length} composante(s) · Total : {formatCurrency(totalCoutStandard)}
+                                            Période : {periode?.libelle ?? "période supprimée"} · {fiche.lignes.length} composante(s) · Total : {formatCurrency(totalCoutStandard)}
                                         </p>
                                     </div>
                                 </div>
@@ -550,10 +535,9 @@ export default function CoutsStandardsPage() {
 
             <div className="bg-muted/20 border border-border rounded-xl p-4 text-xs text-muted-foreground space-y-1">
                 <p className="font-semibold text-foreground text-sm mb-1">Règles métier</p>
-                <p><strong>Verrouillage :</strong> une fiche est verrouillée dès que la période de référence a démarré — aucune modification possible.</p>
-                <p><strong>Duplication :</strong> permet de reconduire les standards de la période précédente avec ajustements vers une période future.</p>
-                <p><strong>Archivage uniquement :</strong> la suppression est remplacée par un archivage pour permettre le recalcul des écarts historiques.</p>
-                <p><strong>Import :</strong> saisie en masse via fichier CSV/Excel pour les grandes nomenclatures.</p>
+                <p><strong>Verrouillage :</strong> une fiche verrouillée ne peut plus être ni modifiée ni supprimée.</p>
+                <p><strong>Duplication :</strong> reprend la fiche pour la prochaine période ouverte.</p>
+                <p><strong>Écarts :</strong> le coût standard est comparé au coût réel dans « Coûts préétablis ».</p>
             </div>
         </div>
     );

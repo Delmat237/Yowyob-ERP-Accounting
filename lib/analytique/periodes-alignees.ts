@@ -1,6 +1,6 @@
 import type { PeriodeComptableDto } from "@/src/lib2/models/PeriodeComptableDto";
 import type { ExerciceComptableDto } from "@/src/lib2/models/ExerciceComptableDto";
-import type { PeriodeAnalytique, PeriodeCG, StatutPeriode, ExerciceCG } from "@/lib/analytique/mock-data";
+import type { PeriodeAnalytique, PeriodeCG, StatutPeriode, ExerciceCG } from "@/lib/analytique/types";
 import {
   getPeriodeComptableCourante,
   isDateInPeriode,

@@ -1,13 +1,27 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import Link from "next/link";
 import { formatCurrency } from "@/lib/utils";
 import {
-    RefreshCw, CheckCircle2, AlertCircle, Plus, Pencil, Trash2, KeyRound,
+    AlertCircle, Plus, Pencil, Trash2, KeyRound,
 } from "lucide-react";
-import { toast } from "sonner";
 import { useClesRepartitionApi } from "@/hooks/use-cles-repartition-api";
 import { useCentresAnalyseApi } from "@/hooks/use-centres-analyse-api";
+import { useChargesVentilees } from "@/hooks/use-charges-ventilees";
+import { useComptesAnalytiquesApi } from "@/hooks/use-comptes-analytiques-api";
+import { useComptesComptablesCG } from "@/hooks/use-comptes-comptables-cg";
+import { useEcrituresAnalytiquesApi } from "@/hooks/use-ecritures-analytiques-api";
+import { usePeriodeSelectionnee } from "@/hooks/use-periode-selectionnee";
+import { usePeriodesAnalytiquesAlignees } from "@/hooks/use-periodes-analytiques-alignees";
+import {
+    clesVersPrincipaux,
+    estAuxiliaire,
+    repartitionPrimaire,
+    repartitionSecondaire,
+    totauxParCentre,
+} from "@/lib/analytique/repartition-calculs";
+import { DataNotice } from "@/components/analytique/data-notice";
 import {
     TYPE_CLE_LABELS,
     type CleRepartitionUi,
@@ -16,36 +30,6 @@ import {
 import { FloatingModal } from "@/components/ui/floating-modal";
 import { ConfirmDialog } from "@/components/analytique/confirm-dialog";
 import { CustomPageLoader } from "@/components/ui/custom-page-loader";
-
-// Répartition matrix: simulation locale (UC-03)
-const NATURES = ["Électricité", "Amortissements", "Frais généraux", "Entretien/Réparations"];
-const PRINCIPAL_CENTRES = ["Production", "Distribution", "Administration"];
-const AUX_CENTRES = ["Entretien", "Logistique"];
-
-type Matrix = Record<string, Record<string, number>>;
-
-const initPrimaire: Matrix = {
-    "Électricité": { "Production": 60, "Distribution": 20, "Administration": 10, "Entretien": 5, "Logistique": 5 },
-    "Amortissements": { "Production": 70, "Distribution": 10, "Administration": 15, "Entretien": 5, "Logistique": 0 },
-    "Frais généraux": { "Production": 40, "Distribution": 25, "Administration": 30, "Entretien": 5, "Logistique": 0 },
-    "Entretien/Réparations": { "Production": 50, "Distribution": 20, "Administration": 20, "Entretien": 10, "Logistique": 0 },
-};
-
-const initSecondaire: Matrix = {
-    "Entretien": { "Production": 60, "Distribution": 30, "Administration": 10 },
-    "Logistique": { "Production": 50, "Distribution": 40, "Administration": 10 },
-};
-
-const TOTAUX: Record<string, number> = {
-    "Électricité": 450000,
-    "Amortissements": 320000,
-    "Frais généraux": 280000,
-    "Entretien/Réparations": 150000,
-};
-
-function rowTotal(row: Record<string, number>): number {
-    return Object.values(row).reduce((a, b) => a + b, 0);
-}
 
 function CleRepartitionModal({
     initial,
@@ -56,7 +40,7 @@ function CleRepartitionModal({
     initial?: Partial<CleRepartitionUi>;
     centreOptions: { id: string; libelle: string }[];
     onClose: () => void;
-    onSave: (data: CleRepartitionUi) => Promise<void>;
+    onSave: (data: CleRepartitionUi) => Promise<unknown>;
 }) {
     const [form, setForm] = useState<Partial<CleRepartitionUi>>({
         code: "",
@@ -108,7 +92,7 @@ function CleRepartitionModal({
                                 });
                                 onClose();
                             } catch {
-                                toast.error("Impossible d'enregistrer la clé");
+                                // L'erreur du serveur est déjà affichée ; la saisie reste à l'écran.
                             } finally {
                                 setSaving(false);
                             }
@@ -206,52 +190,53 @@ function CleRepartitionModal({
 }
 
 export default function RepartitionPage() {
-    const { cles, loading, error, usingMockFallback, saveCle, deleteCle } = useClesRepartitionApi();
-    const { centres } = useCentresAnalyseApi();
-    const centreOptions = centres.map((c) => ({ id: c.id, libelle: c.libelle }));
+    const { cles, loading, error: clesError, saveCle, deleteCle } = useClesRepartitionApi();
+    const { centres, error: centresError } = useCentresAnalyseApi();
+    const { charges, error: chargesError } = useChargesVentilees();
+    const { ecritures, error: ecrituresError } = useEcrituresAnalytiquesApi();
+    const { comptes } = useComptesAnalytiquesApi();
+    const { accounts: comptesCG } = useComptesComptablesCG({ classes: [6] });
+    const { periodes, error: periodesError } = usePeriodesAnalytiquesAlignees();
+    const { periodeId, setPeriodeId } = usePeriodeSelectionnee(periodes);
+    const error = clesError ?? centresError ?? chargesError ?? ecrituresError ?? periodesError;
 
-    const [primaire, setPrimaire] = useState<Matrix>(initPrimaire);
-    const [secondaire, setSecondaire] = useState<Matrix>(initSecondaire);
+    const centreOptions = centres.filter((c) => c.actif).map((c) => ({ id: c.id, libelle: c.libelle }));
     const [step, setStep] = useState<"cles" | "primaire" | "secondaire">("cles");
     const [cleModal, setCleModal] = useState<{ open: boolean; initial?: Partial<CleRepartitionUi> }>({ open: false });
     const [deleteCleId, setDeleteCleId] = useState<string | null>(null);
+    /** Clé choisie pour chaque centre auxiliaire : sert au calcul affiché, rien n'est comptabilisé. */
+    const [cleParAuxiliaire, setCleParAuxiliaire] = useState<Record<string, string>>({});
 
-    const allCentres = [...PRINCIPAL_CENTRES, ...AUX_CENTRES];
+    const lignesPrimaires = useMemo(
+        () =>
+            repartitionPrimaire(
+                charges,
+                ecritures,
+                periodeId,
+                (no) => {
+                    const compte = comptesCG.find((c) => c.noCompte === no);
+                    return compte ? `${no} ${compte.libelle}` : no;
+                },
+                (id) => {
+                    const compte = comptes.find((c) => c.id === id);
+                    return compte ? `${compte.numero} ${compte.libelle}` : "Nature non reliée";
+                },
+            ),
+        [charges, ecritures, periodeId, comptesCG, comptes],
+    );
+    const totauxPrimaires = totauxParCentre(lignesPrimaires);
+    const totalGeneral = lignesPrimaires.reduce((s, l) => s + l.total, 0);
+    const colonnes = centres
+        .filter((c) => c.actif || totauxPrimaires[c.id])
+        .sort((x, y) => Number(estAuxiliaire(x)) - Number(estAuxiliaire(y)));
+    const principaux = colonnes.filter((c) => !estAuxiliaire(c));
 
-    const updateCell = (
-        matrix: Matrix,
-        setMatrix: React.Dispatch<React.SetStateAction<Matrix>>,
-        row: string,
-        col: string,
-        val: number,
-    ) => {
-        setMatrix({ ...matrix, [row]: { ...matrix[row], [col]: val } });
-    };
+    const clesUtilisables = clesVersPrincipaux(cles, centres);
+    const transferts = repartitionSecondaire(totauxPrimaires, centres, clesUtilisables, cleParAuxiliaire);
+    const recus = totauxParCentre(transferts);
+    const auxiliairesSansCle = transferts.filter((t) => !t.cleId).length;
 
-    const isRowValid = (row: Record<string, number>) => Math.abs(rowTotal(row) - 100) < 0.01;
-
-    const primaryTotals: Record<string, number> = {};
-    [...PRINCIPAL_CENTRES, ...AUX_CENTRES].forEach((c) => {
-        primaryTotals[c] = NATURES.reduce((sum, n) => {
-            const pct = primaire[n]?.[c] ?? 0;
-            return sum + (TOTAUX[n] * pct) / 100;
-        }, 0);
-    });
-
-    const secondaryTransfer: Record<string, number> = {};
-    PRINCIPAL_CENTRES.forEach((p) => {
-        secondaryTransfer[p] = AUX_CENTRES.reduce((sum, a) => {
-            const pct = secondaire[a]?.[p] ?? 0;
-            return sum + (primaryTotals[a] * pct) / 100;
-        }, 0);
-    });
-
-    const finalTotals: Record<string, number> = {};
-    PRINCIPAL_CENTRES.forEach((p) => {
-        finalTotals[p] = primaryTotals[p] + secondaryTransfer[p];
-    });
-
-    const getCentreLabel = (id: string) => centres.find((c) => c.id === id)?.libelle ?? id;
+    const getCentreLabel = (id: string) => centres.find((c) => c.id === id)?.libelle ?? "centre supprimé";
 
     if (loading && cles.length === 0) {
         return <CustomPageLoader message="Chargement des clés de répartition..." />;
@@ -259,12 +244,7 @@ export default function RepartitionPage() {
 
     return (
         <div className="space-y-6 animate-fade-in-up">
-            {error && (
-                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>{error}</span>
-                </div>
-            )}
+            <DataNotice message={error} />
 
             {cleModal.open && (
                 <CleRepartitionModal
@@ -278,9 +258,8 @@ export default function RepartitionPage() {
                 <ConfirmDialog
                     title="Supprimer cette clé ?"
                     onClose={() => setDeleteCleId(null)}
-                    onConfirm={async () => {
-                        await deleteCle(deleteCleId);
-                        setDeleteCleId(null);
+                    onConfirm={() => {
+                        deleteCle(deleteCleId).then(() => setDeleteCleId(null)).catch(() => undefined);
                     }}
                 >
                     <p className="text-sm text-muted-foreground">Cette action est irréversible.</p>
@@ -291,22 +270,28 @@ export default function RepartitionPage() {
                 <div>
                     <h1 className="text-2xl font-bold">Tableau de Répartition</h1>
                     <p className="text-sm text-muted-foreground mt-0.5">
-                        Clés de répartition (API) et simulation primaire/secondaire des charges indirectes
+                        Comment les charges de la période se partagent entre vos centres d&apos;analyse
                     </p>
                 </div>
-                <button
-                    onClick={() => { setPrimaire(initPrimaire); setSecondaire(initSecondaire); }}
-                    className="flex items-center gap-2 px-3 py-2 border border-border rounded-xl text-sm text-muted-foreground hover:bg-secondary"
-                >
-                    <RefreshCw className="h-4 w-4" /> Réinitialiser simulation
-                </button>
+                <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                    Période
+                    <select
+                        className="rounded-xl border border-border bg-input px-3 py-2 text-sm text-foreground"
+                        value={periodeId}
+                        onChange={(e) => setPeriodeId(e.target.value)}
+                    >
+                        {periodes.map((p) => (
+                            <option key={p.id} value={p.id}>{p.libelle}</option>
+                        ))}
+                    </select>
+                </label>
             </div>
 
             <div className="flex gap-3 flex-wrap">
                 {([
                     { key: "cles", label: "Clés de répartition" },
-                    { key: "primaire", label: "① Simulation primaire" },
-                    { key: "secondaire", label: "② Simulation secondaire" },
+                    { key: "primaire", label: "① Répartition primaire" },
+                    { key: "secondaire", label: "② Répartition secondaire" },
                 ] as const).map((s) => (
                     <button
                         key={s.key}
@@ -325,9 +310,7 @@ export default function RepartitionPage() {
                 <div className="space-y-4">
                     <div className="flex items-center justify-between">
                         <p className="text-sm text-muted-foreground">
-                            {usingMockFallback
-                                ? "Clés en mode démonstration — connectez l'API pour persister."
-                                : `${cles.length} clé(s) chargée(s) depuis l'API.`}
+                            {cles.length} clé(s) de répartition
                         </p>
                         <button
                             onClick={() => setCleModal({ open: true })}
@@ -391,135 +374,148 @@ export default function RepartitionPage() {
 
             {step === "primaire" && (
                 <div className="space-y-4">
-                    <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800 flex items-center gap-2">
-                        <AlertCircle className="h-4 w-4 flex-shrink-0" />
-                        Simulation locale — les pourcentages de chaque ligne doivent totaliser 100%.
-                    </div>
-                    <div className="bg-card rounded-2xl border border-border shadow-sm overflow-x-auto">
-                        <table className="w-full text-sm">
-                            <thead className="bg-muted/50 border-b border-border">
-                                <tr>
-                                    <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase">Nature de charge</th>
-                                    <th className="text-right px-4 py-3 text-xs font-semibold text-muted-foreground uppercase">Montant total</th>
-                                    {allCentres.map((c) => (
-                                        <th key={c} className={`text-center px-3 py-3 text-xs font-semibold uppercase ${AUX_CENTRES.includes(c) ? "text-cyan-600" : "text-indigo-600"}`}>
-                                            {c}
-                                        </th>
-                                    ))}
-                                    <th className="text-center px-3 py-3 text-xs font-semibold text-muted-foreground uppercase">Total %</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {NATURES.map((n) => {
-                                    const total = rowTotal(primaire[n] ?? {});
-                                    const valid = isRowValid(primaire[n] ?? {});
-                                    return (
-                                        <tr key={n} className="border-b border-border/50 hover:bg-secondary/20">
-                                            <td className="px-4 py-2.5 font-medium text-foreground">{n}</td>
-                                            <td className="px-4 py-2.5 text-right text-muted-foreground font-mono text-xs">{formatCurrency(TOTAUX[n])}</td>
-                                            {allCentres.map((c) => (
-                                                <td key={c} className="px-2 py-2 text-center">
-                                                    <input
-                                                        type="number"
-                                                        min="0" max="100"
-                                                        className={`w-16 text-center text-sm border rounded-lg px-2 py-1 bg-input ${AUX_CENTRES.includes(c) ? "border-cyan-200" : "border-indigo-200"}`}
-                                                        value={primaire[n]?.[c] ?? 0}
-                                                        onChange={(e) => updateCell(primaire, setPrimaire, n, c, parseFloat(e.target.value) || 0)}
-                                                    />
+                    <p className="text-sm text-muted-foreground">
+                        Chaque ligne vient des charges ventilées et des écritures analytiques validées de la période.
+                        Pour changer un montant, modifiez la charge dans{" "}
+                        <Link href="/analytique/ventilation" className="text-primary underline">Ventilation</Link>.
+                    </p>
+                    {lignesPrimaires.length === 0 ? (
+                        <div className="rounded-2xl border border-dashed border-border py-12 text-center text-sm text-muted-foreground">
+                            Aucune charge ventilée ni écriture analytique validée pour cette période.{" "}
+                            <Link href="/analytique/ventilation" className="text-primary underline">Ventiler une charge</Link>
+                        </div>
+                    ) : (
+                        <div className="bg-card rounded-2xl border border-border shadow-sm overflow-x-auto">
+                            <table className="w-full text-sm">
+                                <thead className="bg-muted/50 border-b border-border">
+                                    <tr className="text-xs font-semibold text-muted-foreground uppercase">
+                                        <th className="text-left px-4 py-3">Nature de charge</th>
+                                        <th className="text-right px-4 py-3">Total</th>
+                                        {colonnes.map((c) => (
+                                            <th key={c.id} className={`text-right px-3 py-3 ${estAuxiliaire(c) ? "text-cyan-600" : "text-indigo-600"}`}>
+                                                {c.libelle}
+                                            </th>
+                                        ))}
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {lignesPrimaires.map((l) => (
+                                        <tr key={l.cle} className="border-b border-border/50 hover:bg-secondary/20">
+                                            <td className="px-4 py-2.5 font-medium">{l.libelle}</td>
+                                            <td className="px-4 py-2.5 text-right font-mono text-xs">{formatCurrency(l.total)}</td>
+                                            {colonnes.map((c) => (
+                                                <td key={c.id} className="px-3 py-2.5 text-right font-mono text-xs text-muted-foreground">
+                                                    {l.parCentre[c.id] ? formatCurrency(l.parCentre[c.id]) : "—"}
                                                 </td>
                                             ))}
-                                            <td className="px-3 py-2 text-center">
-                                                <span className={`px-2 py-0.5 rounded-full text-xs font-bold border ${valid ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-red-50 text-red-700 border-red-200"}`}>
-                                                    {total.toFixed(1)}%
-                                                </span>
-                                            </td>
                                         </tr>
-                                    );
-                                })}
-                            </tbody>
-                            <tfoot className="bg-muted/30 border-t border-border">
-                                <tr>
-                                    <td className="px-4 py-3 font-bold text-foreground">Total centres</td>
-                                    <td className="px-4 py-3 text-right font-bold text-foreground font-mono text-xs">{formatCurrency(Object.values(TOTAUX).reduce((a, b) => a + b, 0))}</td>
-                                    {allCentres.map((c) => (
-                                        <td key={c} className="px-3 py-3 text-center font-bold text-foreground font-mono text-xs">
-                                            {formatCurrency(primaryTotals[c])}
-                                        </td>
                                     ))}
-                                    <td />
-                                </tr>
-                            </tfoot>
-                        </table>
-                    </div>
+                                </tbody>
+                                <tfoot className="bg-muted/30 border-t border-border font-bold">
+                                    <tr>
+                                        <td className="px-4 py-3">Total par centre</td>
+                                        <td className="px-4 py-3 text-right font-mono text-xs">{formatCurrency(totalGeneral)}</td>
+                                        {colonnes.map((c) => (
+                                            <td key={c.id} className="px-3 py-3 text-right font-mono text-xs">
+                                                {formatCurrency(totauxPrimaires[c.id] ?? 0)}
+                                            </td>
+                                        ))}
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    )}
                 </div>
             )}
 
             {step === "secondaire" && (
                 <div className="space-y-4">
-                    <div className="bg-indigo-50 border border-indigo-200 rounded-xl px-4 py-3 text-sm text-indigo-800 flex items-center gap-2">
-                        <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
-                        Simulation locale — redistribution des centres auxiliaires vers les centres principaux.
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                        {AUX_CENTRES.map((a) => (
-                            <div key={a} className="bg-cyan-50 border border-cyan-200 rounded-xl p-4">
-                                <p className="text-sm font-bold text-cyan-800">{a}</p>
-                                <p className="text-lg font-bold text-cyan-700 mt-1">{formatCurrency(primaryTotals[a])}</p>
-                            </div>
-                        ))}
-                    </div>
-                    <div className="bg-card rounded-2xl border border-border shadow-sm overflow-x-auto">
-                        <table className="w-full text-sm">
-                            <thead className="bg-muted/50 border-b border-border">
-                                <tr>
-                                    <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase">Centre auxiliaire</th>
-                                    <th className="text-right px-4 py-3 text-xs font-semibold text-muted-foreground uppercase">Total à répartir</th>
-                                    {PRINCIPAL_CENTRES.map((c) => (
-                                        <th key={c} className="text-center px-3 py-3 text-xs font-semibold text-indigo-600 uppercase">{c}</th>
-                                    ))}
-                                    <th className="text-center px-3 py-3 text-xs font-semibold text-muted-foreground uppercase">Total %</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {AUX_CENTRES.map((a) => {
-                                    const total = rowTotal(secondaire[a] ?? {});
-                                    const valid = Math.abs(total - 100) < 0.01;
-                                    return (
-                                        <tr key={a} className="border-b border-border/50 hover:bg-secondary/20">
-                                            <td className="px-4 py-2.5 font-medium text-cyan-700">{a}</td>
-                                            <td className="px-4 py-2.5 text-right font-mono text-xs text-muted-foreground">{formatCurrency(primaryTotals[a])}</td>
-                                            {PRINCIPAL_CENTRES.map((c) => (
-                                                <td key={c} className="px-2 py-2 text-center">
-                                                    <input
-                                                        type="number" min="0" max="100"
-                                                        className="w-16 text-center text-sm border border-indigo-200 rounded-lg px-2 py-1 bg-input"
-                                                        value={secondaire[a]?.[c] ?? 0}
-                                                        onChange={(e) => updateCell(secondaire, setSecondaire, a, c, parseFloat(e.target.value) || 0)}
-                                                    />
+                    <p className="text-sm text-muted-foreground">
+                        Le coût des centres auxiliaires est reversé aux centres principaux selon la clé choisie. C&apos;est un
+                        calcul affiché à l&apos;écran : il ne crée aucune écriture.
+                    </p>
+                    {lignesPrimaires.length === 0 ? (
+                        <div className="rounded-2xl border border-dashed border-border py-12 text-center text-sm text-muted-foreground">
+                            Aucune charge ventilée ni écriture analytique validée pour cette période.{" "}
+                            <Link href="/analytique/ventilation" className="text-primary underline">Ventiler une charge</Link>
+                        </div>
+                    ) : (
+                        <>
+                            {transferts.length > 0 && clesUtilisables.length === 0 && (
+                                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                                    Il faut une clé de type « {TYPE_CLE_LABELS.FIXE} » qui totalise 100 % et ne vise que des centres
+                                    principaux. Créez-la dans l&apos;onglet « Clés de répartition ».
+                                </div>
+                            )}
+                            <div className="bg-card rounded-2xl border border-border shadow-sm overflow-x-auto">
+                                <table className="w-full text-sm">
+                                    <thead className="bg-muted/50 border-b border-border">
+                                        <tr className="text-xs font-semibold text-muted-foreground uppercase">
+                                            <th className="text-left px-4 py-3">Centre auxiliaire</th>
+                                            <th className="text-right px-4 py-3">À reverser</th>
+                                            <th className="text-left px-4 py-3">Clé</th>
+                                            {principaux.map((c) => (
+                                                <th key={c.id} className="text-right px-3 py-3 text-indigo-600">{c.libelle}</th>
+                                            ))}
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {transferts.length === 0 && (
+                                            <tr>
+                                                <td colSpan={3 + principaux.length} className="px-4 py-6 text-center text-muted-foreground">
+                                                    Aucun centre auxiliaire n&apos;a reçu de charge sur cette période.
+                                                </td>
+                                            </tr>
+                                        )}
+                                        {transferts.map((t) => (
+                                            <tr key={t.centreId} className="border-b border-border/50">
+                                                <td className="px-4 py-2.5 font-medium text-cyan-700">{getCentreLabel(t.centreId)}</td>
+                                                <td className="px-4 py-2.5 text-right font-mono text-xs">{formatCurrency(t.montant)}</td>
+                                                <td className="px-4 py-2.5">
+                                                    <select
+                                                        aria-label={`Clé pour ${getCentreLabel(t.centreId)}`}
+                                                        className="rounded-lg border border-border bg-input px-2 py-1 text-sm"
+                                                        value={t.cleId ?? ""}
+                                                        onChange={(e) =>
+                                                            setCleParAuxiliaire((prev) => ({ ...prev, [t.centreId]: e.target.value }))
+                                                        }
+                                                    >
+                                                        <option value="">Choisir…</option>
+                                                        {clesUtilisables.map((c) => (
+                                                            <option key={c.id} value={c.id}>{c.libelle}</option>
+                                                        ))}
+                                                    </select>
+                                                </td>
+                                                {principaux.map((c) => (
+                                                    <td key={c.id} className="px-3 py-2.5 text-right font-mono text-xs text-muted-foreground">
+                                                        {t.parCentre[c.id] ? formatCurrency(t.parCentre[c.id]) : "—"}
+                                                    </td>
+                                                ))}
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                    <tfoot className="bg-indigo-50/50 border-t border-indigo-200 font-bold text-indigo-800">
+                                        <tr>
+                                            <td colSpan={3} className="px-4 py-3">
+                                                Total par centre principal
+                                                {auxiliairesSansCle > 0 && (
+                                                    <span className="ml-2 text-xs font-medium text-amber-700">
+                                                        incomplet : {auxiliairesSansCle} centre(s) auxiliaire(s) sans clé
+                                                    </span>
+                                                )}
+                                            </td>
+                                            {principaux.map((c) => (
+                                                <td key={c.id} className="px-3 py-3 text-right font-mono text-xs">
+                                                    {formatCurrency((totauxPrimaires[c.id] ?? 0) + (recus[c.id] ?? 0))}
                                                 </td>
                                             ))}
-                                            <td className="px-3 py-2 text-center">
-                                                <span className={`px-2 py-0.5 rounded-full text-xs font-bold border ${valid ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-red-50 text-red-700 border-red-200"}`}>
-                                                    {total.toFixed(1)}%
-                                                </span>
-                                            </td>
                                         </tr>
-                                    );
-                                })}
-                            </tbody>
-                            <tfoot className="bg-indigo-50/50 border-t border-indigo-200">
-                                <tr>
-                                    <td colSpan={2} className="px-4 py-3 font-bold text-indigo-800">Total final par centre principal</td>
-                                    {PRINCIPAL_CENTRES.map((c) => (
-                                        <td key={c} className="px-3 py-3 text-center font-bold text-indigo-700 text-sm">
-                                            {formatCurrency(finalTotals[c])}
-                                        </td>
-                                    ))}
-                                    <td />
-                                </tr>
-                            </tfoot>
-                        </table>
-                    </div>
+                                    </tfoot>
+                                </table>
+                            </div>
+                        </>
+                    )}
                 </div>
             )}
         </div>
